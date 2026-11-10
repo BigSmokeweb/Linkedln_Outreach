@@ -20,6 +20,7 @@ import type { Settings, Staff } from "./types";
 import { api, post, put, del, date } from "./lib";
 import { Avatar, Badge, Button, External, Field, Select } from "./components";
 import BrowserCaptureSettings from "./BrowserCaptureSettings";
+import PersonalConnections from "./PersonalConnections";
 export default function SettingsPage({ ctx }: { ctx: Context }) {
   const admin = ctx.user.role === "Admin";
   const [tab, setTab] = useState("integrations"),
@@ -165,392 +166,435 @@ export default function SettingsPage({ ctx }: { ctx: Context }) {
         </div>
       )}
       {tab === "integrations" && (
-        <div className="settings-grid">
-          <section className="panel integration-settings">
-            <div className="panel-heading">
-              <div className="integration-title">
-                <span className="integration-icon linkedin">
-                  <Linkedin size={22} />
-                </span>
-                <div>
-                  <h2>Your personal LinkedIn</h2>
-                  <p>Connect your identity. Keep outreach personal.</p>
-                </div>
-              </div>
-              <Badge tone={account && !account.expired ? "green" : "neutral"}>
-                {account
-                  ? account.expired
-                    ? "Reconnect needed"
-                    : "Connected"
-                  : "Not connected"}
-              </Badge>
-            </div>
-            <div className="padding">
-              {account && (
-                <div className="connected-account">
-                  <Avatar name={account.name} />
-                  <div>
-                    <strong>{account.name}</strong>
-                    <small>
-                      {account.email || "Email not provided by LinkedIn"}
-                    </small>
-                    <small>
-                      Token {account.expired ? "expired" : "expires"}{" "}
-                      {date(account.expiresAt)}
-                    </small>
+        <>
+          <PersonalConnections ctx={ctx} />
+          <details
+            className="workspace-connection-setup"
+            open={
+              new URLSearchParams(location.search).get("setup") === "capture" ||
+              undefined
+            }
+          >
+            <summary>
+              Workspace connections and browser extension · owner setup
+            </summary>
+            <div className="settings-grid">
+              <section className="panel integration-settings">
+                <div className="panel-heading">
+                  <div className="integration-title">
+                    <span className="integration-icon linkedin">
+                      <Linkedin size={22} />
+                    </span>
+                    <div>
+                      <h2>Your personal LinkedIn</h2>
+                      <p>Connect your identity. Keep outreach personal.</p>
+                    </div>
                   </div>
-                  <Button
-                    variant="ghost"
-                    onClick={async () => {
-                      try {
-                        await del("/integrations/linkedin");
-                        await ctx.refresh();
-                        ctx.notify(
-                          "LinkedIn disconnected from this workspace.",
-                        );
-                      } catch (e: any) {
-                        setError(e.message);
-                      }
-                    }}
+                  <Badge
+                    tone={account && !account.expired ? "green" : "neutral"}
                   >
-                    Disconnect
-                  </Button>
+                    {account
+                      ? account.expired
+                        ? "Reconnect needed"
+                        : "Connected"
+                      : "Not connected"}
+                  </Badge>
                 </div>
-              )}
-              <div className="info-box">
-                <Linkedin size={19} />
-                <span>
-                  Search links already open using whichever LinkedIn account
-                  you’re signed into. Connecting here links your basic profile; it
-                  does not unlock people search, contact harvesting, invites or
-                  direct messages.
-                </span>
-              </div>
-              <div className="actions">
-                <Button
-                  busy={busy === "linkedin"}
-                  onClick={connect}
-                  disabled={!ctx.integrations.linkedinConfigured}
-                >
-                  <Linkedin size={16} />
-                  {account ? "Reconnect LinkedIn" : "Connect my LinkedIn"}
-                </Button>
-                <External
-                  className="button secondary"
-                  href="https://www.linkedin.com/feed/"
-                >
-                  Open my LinkedIn
-                </External>
-              </div>
-              <details
-                className="setup-guide"
-                open={!ctx.integrations.linkedinConfigured}
-              >
-                <summary>How to connect a personal account</summary>
-                <ol>
-                  <li>
-                    Use your LinkedIn account to create an app in the{" "}
-                    <External href="https://www.linkedin.com/developers/apps">
-                      LinkedIn Developer Portal
-                    </External>
-                    . App creation may require association with a company page;
-                    the account you connect here is still your personal member
-                    account.
-                  </li>
-                  <li>
-                    Request{" "}
-                    <strong>Sign In with LinkedIn using OpenID Connect</strong>{" "}
-                    under Products.
-                  </li>
-                  <li>
-                    Register the exact HTTPS callback shown below under Auth.
-                  </li>
-                  <li>
-                    {admin
-                      ? "Enter the app’s Client ID and Client Secret, then save."
-                      : "Ask your workspace administrator to add the developer app credentials."}
-                  </li>
-                  <li>
-                    Open this workspace at the callback’s HTTPS origin, select
-                    Connect my LinkedIn, and approve the identity permissions on
-                    LinkedIn.
-                  </li>
-                </ol>
-                <p>
-                  For local testing, follow the HTTPS steps in the project
-                  README. Do not bypass browser certificate warnings.
-                </p>
-                <div className="callback-box">
-                  <code>{ctx.integrations.callback}</code>
-                  <button
-                    className="icon-button"
-                    title="Copy callback URL"
-                    aria-label="Copy callback URL"
-                    onClick={() =>
-                      navigator.clipboard
-                        .writeText(ctx.integrations.callback)
-                        .then(() => ctx.notify("Callback URL copied."))
-                        .catch(() =>
-                          ctx.notify(
-                            "Select and copy the callback URL manually.",
-                            true,
-                          ),
-                        )
-                    }
-                  >
-                    <Copy size={15} />
-                  </button>
-                </div>
-              </details>
-              {admin && (
-                <div className="integration-form">
-                  <Field label="LinkedIn Client ID">
-                    <input
-                      value={values.linkedinClientId || ""}
-                      onChange={(e) =>
-                        change("linkedinClientId", e.target.value)
-                      }
-                      autoComplete="off"
-                    />
-                  </Field>
-                  <Field
-                    label="Client Secret"
-                    hint={
-                      settings.linkedinClientSecretConfigured
-                        ? "A secret is saved. Leave blank to keep it."
-                        : "Stored encrypted on the server."
-                    }
-                  >
-                    <input
-                      type="password"
-                      value={values.linkedinClientSecret || ""}
-                      onChange={(e) =>
-                        change("linkedinClientSecret", e.target.value)
-                      }
-                      autoComplete="new-password"
-                      placeholder={
-                        settings.linkedinClientSecretConfigured
-                          ? "•••••••• · saved"
-                          : "Paste your developer app secret"
-                      }
-                    />
-                  </Field>
-                  <Field label="Exact HTTPS callback URL">
-                    <input
-                      type="url"
-                      value={values.linkedinCallback || ""}
-                      onChange={(e) =>
-                        change("linkedinCallback", e.target.value)
-                      }
-                    />
-                  </Field>
-                  <div className="actions">
-                    <Button
-                      variant="secondary"
-                      busy={busy === "save"}
-                      onClick={() =>
-                        save([
-                          "linkedinClientId",
-                          "linkedinClientSecret",
-                          "linkedinCallback",
-                        ])
-                      }
-                    >
-                      <Save size={15} />
-                      Save LinkedIn setup
-                    </Button>
-                    {!!settings.linkedinClientSecretConfigured && (
+                <div className="padding">
+                  {account && (
+                    <div className="connected-account">
+                      <Avatar name={account.name} />
+                      <div>
+                        <strong>{account.name}</strong>
+                        <small>
+                          {account.email || "Email not provided by LinkedIn"}
+                        </small>
+                        <small>
+                          Token {account.expired ? "expired" : "expires"}{" "}
+                          {date(account.expiresAt)}
+                        </small>
+                      </div>
                       <Button
                         variant="ghost"
-                        onClick={() => clearSecret("linkedinClientSecret")}
+                        onClick={async () => {
+                          try {
+                            await del("/integrations/linkedin");
+                            await ctx.refresh();
+                            ctx.notify(
+                              "LinkedIn disconnected from this workspace.",
+                            );
+                          } catch (e: any) {
+                            setError(e.message);
+                          }
+                        }}
                       >
-                        Remove secret
+                        Disconnect
                       </Button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
-          <section className="panel integration-settings">
-            <div className="panel-heading">
-              <div className="integration-title">
-                <span className="integration-icon gemini">
-                  <Sparkles size={23} />
-                </span>
-                <div>
-                  <h2>Gemini AI</h2>
-                  <p>A little assistance. Your judgement stays in charge.</p>
-                </div>
-              </div>
-              <Badge
-                tone={ctx.integrations.geminiConfigured ? "green" : "neutral"}
-              >
-                {ctx.integrations.geminiConfigured
-                  ? "Key configured"
-                  : "Not configured"}
-              </Badge>
-            </div>
-            <div className="padding">
-              <div className="feature-pills">
-                <span>
-                  <SearchIcon />
-                  Build search fields
-                </span>
-                <span>
-                  <Users size={14} />
-                  Extract leads
-                </span>
-                <span>
-                  <Sparkles size={14} />
-                  Draft messages
-                </span>
-              </div>
-              <p className="muted">
-                Bring your own Google AI Studio key. Requests happen only when
-                you use an AI action. AI-extracted leads and message drafts
-                always need your review.
-              </p>
-              {admin ? (
-                <>
-                  <Field
-                    label="Gemini API key"
-                    hint={
-                      settings.geminiKeyConfigured
-                        ? "A key is saved. Leave blank to keep it."
-                        : "The key is encrypted on this server and never returned to the browser."
-                    }
-                  >
-                    <input
-                      type="password"
-                      value={values.geminiKey || ""}
-                      onChange={(e) => change("geminiKey", e.target.value)}
-                      autoComplete="new-password"
-                      placeholder={
-                        settings.geminiKeyConfigured
-                          ? "•••••••• · saved"
-                          : "Paste your Gemini API key"
-                      }
-                    />
-                  </Field>
-                  <div className="form-grid">
-                    <Field label="Model identifier">
-                      <input
-                        value={values.geminiModel || ""}
-                        onChange={(e) => change("geminiModel", e.target.value)}
-                        placeholder="gemini-3.1-flash-lite"
-                      />
-                    </Field>
-                    <Field label="Daily AI requests · team limit">
-                      <input
-                        type="number"
-                        min={1}
-                        max={1000}
-                        value={values.aiDailyLimit || "50"}
-                        onChange={(e) => change("aiDailyLimit", e.target.value)}
-                      />
-                    </Field>
+                    </div>
+                  )}
+                  <div className="info-box">
+                    <Linkedin size={19} />
+                    <span>
+                      Search links already open using whichever LinkedIn account
+                      you’re signed into. Connecting here links your basic
+                      profile; it does not unlock people search, contact
+                      harvesting, invites or direct messages.
+                    </span>
                   </div>
                   <div className="actions">
                     <Button
-                      variant="secondary"
-                      busy={busy === "save"}
-                      onClick={() =>
-                        save(["geminiKey", "geminiModel", "aiDailyLimit"])
-                      }
+                      busy={busy === "linkedin"}
+                      onClick={connect}
+                      disabled={!ctx.integrations.linkedinConfigured}
                     >
-                      <Save size={15} />
-                      Save AI setup
+                      <Linkedin size={16} />
+                      {account ? "Reconnect LinkedIn" : "Connect my LinkedIn"}
                     </Button>
-                    <Button
-                      variant="ghost"
-                      disabled={!ctx.integrations.geminiConfigured || !!busy}
-                      onClick={async () => {
-                        setBusy("test");
-                        setError("");
-                        try {
-                          await post("/ai/test");
-                          ctx.notify("Gemini returned a valid test response.");
-                          await ctx.refresh();
-                        } catch (e: any) {
-                          setError(e.message);
-                        } finally {
-                          setBusy("");
-                        }
-                      }}
-                      busy={busy === "test"}
+                    <External
+                      className="button secondary"
+                      href="https://www.linkedin.com/feed/"
                     >
-                      Test connection
-                    </Button>
-                    {!!settings.geminiKeyConfigured && (
+                      Open my LinkedIn
+                    </External>
+                  </div>
+                  <details
+                    className="setup-guide"
+                    open={!ctx.integrations.linkedinConfigured}
+                  >
+                    <summary>How to connect a personal account</summary>
+                    <ol>
+                      <li>
+                        Use your LinkedIn account to create an app in the{" "}
+                        <External href="https://www.linkedin.com/developers/apps">
+                          LinkedIn Developer Portal
+                        </External>
+                        . App creation may require association with a company
+                        page; the account you connect here is still your
+                        personal member account.
+                      </li>
+                      <li>
+                        Request{" "}
+                        <strong>
+                          Sign In with LinkedIn using OpenID Connect
+                        </strong>{" "}
+                        under Products.
+                      </li>
+                      <li>
+                        Register the exact HTTPS callback shown below under
+                        Auth.
+                      </li>
+                      <li>
+                        {admin
+                          ? "Enter the app’s Client ID and Client Secret, then save."
+                          : "Ask your workspace administrator to add the developer app credentials."}
+                      </li>
+                      <li>
+                        Open this workspace at the callback’s HTTPS origin,
+                        select Connect my LinkedIn, and approve the identity
+                        permissions on LinkedIn.
+                      </li>
+                    </ol>
+                    <p>
+                      For local testing, follow the HTTPS steps in the project
+                      README. Do not bypass browser certificate warnings.
+                    </p>
+                    <div className="callback-box">
+                      <code>{ctx.integrations.callback}</code>
                       <button
                         className="icon-button"
-                        aria-label="Remove Gemini key"
-                        onClick={() => clearSecret("geminiKey")}
+                        title="Copy callback URL"
+                        aria-label="Copy callback URL"
+                        onClick={() =>
+                          navigator.clipboard
+                            .writeText(ctx.integrations.callback)
+                            .then(() => ctx.notify("Callback URL copied."))
+                            .catch(() =>
+                              ctx.notify(
+                                "Select and copy the callback URL manually.",
+                                true,
+                              ),
+                            )
+                        }
                       >
-                        <Trash2 size={15} />
+                        <Copy size={15} />
                       </button>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <p className="muted">
-                  Your administrator manages the shared AI key.
-                </p>
-              )}
-              <div className="usage-meter">
-                <span>
-                  Today’s usage{" "}
-                  <strong>
-                    {ctx.overview.aiRequests} / {ctx.overview.aiLimit} requests
-                  </strong>
-                </span>
-                <div className="bar-track">
-                  <i
-                    style={{
-                      width:
-                        Math.min(
-                          100,
-                          (ctx.overview.aiRequests / ctx.overview.aiLimit) *
-                            100,
-                        ) + "%",
-                    }}
-                  />
+                    </div>
+                  </details>
+                  {admin && (
+                    <div className="integration-form">
+                      <Field label="LinkedIn Client ID">
+                        <input
+                          value={values.linkedinClientId || ""}
+                          onChange={(e) =>
+                            change("linkedinClientId", e.target.value)
+                          }
+                          autoComplete="off"
+                        />
+                      </Field>
+                      <Field
+                        label="Client Secret"
+                        hint={
+                          settings.linkedinClientSecretConfigured
+                            ? "A secret is saved. Leave blank to keep it."
+                            : "Stored encrypted on the server."
+                        }
+                      >
+                        <input
+                          type="password"
+                          value={values.linkedinClientSecret || ""}
+                          onChange={(e) =>
+                            change("linkedinClientSecret", e.target.value)
+                          }
+                          autoComplete="new-password"
+                          placeholder={
+                            settings.linkedinClientSecretConfigured
+                              ? "•••••••• · saved"
+                              : "Paste your developer app secret"
+                          }
+                        />
+                      </Field>
+                      <Field label="Exact HTTPS callback URL">
+                        <input
+                          type="url"
+                          value={values.linkedinCallback || ""}
+                          onChange={(e) =>
+                            change("linkedinCallback", e.target.value)
+                          }
+                        />
+                      </Field>
+                      <Field
+                        label="Visitor LinkedIn callback URL"
+                        hint="Register the public website callback in LinkedIn, then paste it here to enable visitors’ private connections."
+                      >
+                        <input
+                          type="url"
+                          value={values.linkedinPersonalCallback || ""}
+                          onChange={(e) =>
+                            change("linkedinPersonalCallback", e.target.value)
+                          }
+                          placeholder="https://your-site/auth/personal/linkedin/callback"
+                        />
+                      </Field>
+                      <div className="actions">
+                        <Button
+                          variant="secondary"
+                          busy={busy === "save"}
+                          onClick={() =>
+                            save([
+                              "linkedinClientId",
+                              "linkedinClientSecret",
+                              "linkedinCallback",
+                              "linkedinPersonalCallback",
+                            ])
+                          }
+                        >
+                          <Save size={15} />
+                          Save LinkedIn setup
+                        </Button>
+                        {!!settings.linkedinClientSecretConfigured && (
+                          <Button
+                            variant="ghost"
+                            onClick={() => clearSecret("linkedinClientSecret")}
+                          >
+                            Remove secret
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <small>
-                  {ctx.overview.aiTokens.toLocaleString()} tokens recorded ·
-                  daily counters reset at 00:00 UTC
-                </small>
-              </div>
-              <details className="setup-guide">
-                <summary>Get a key when you’re ready</summary>
-                <ol>
-                  <li>
-                    Create a key in{" "}
-                    <External href="https://aistudio.google.com/apikey">
-                      Google AI Studio
-                    </External>
-                    .
-                  </li>
-                  <li>
-                    Check model availability and free-tier limits for your
-                    Google project.
-                  </li>
-                  <li>Paste the key above, save, then test the connection.</li>
-                </ol>
-                <p>
-                  Free-tier availability is controlled by Google. Free-tier
-                  inputs may be used to improve Google’s products; check the
-                  provider’s terms before sharing personal or confidential
-                  information. This app logs request counts and tokens, not
-                  source prompts.
-                </p>
-              </details>
+              </section>
+              <section className="panel integration-settings">
+                <div className="panel-heading">
+                  <div className="integration-title">
+                    <span className="integration-icon gemini">
+                      <Sparkles size={23} />
+                    </span>
+                    <div>
+                      <h2>Gemini AI</h2>
+                      <p>
+                        A little assistance. Your judgement stays in charge.
+                      </p>
+                    </div>
+                  </div>
+                  <Badge
+                    tone={!!settings.geminiKeyConfigured ? "green" : "neutral"}
+                  >
+                    {!!settings.geminiKeyConfigured
+                      ? "Key configured"
+                      : "Not configured"}
+                  </Badge>
+                </div>
+                <div className="padding">
+                  <div className="feature-pills">
+                    <span>
+                      <SearchIcon />
+                      Build search fields
+                    </span>
+                    <span>
+                      <Users size={14} />
+                      Extract leads
+                    </span>
+                    <span>
+                      <Sparkles size={14} />
+                      Draft messages
+                    </span>
+                  </div>
+                  <p className="muted">
+                    Bring your own Google AI Studio key. Requests happen only
+                    when you use an AI action. AI-extracted leads and message
+                    drafts always need your review.
+                  </p>
+                  {admin ? (
+                    <>
+                      <Field
+                        label="Gemini API key"
+                        hint={
+                          settings.geminiKeyConfigured
+                            ? "A key is saved. Leave blank to keep it."
+                            : "The key is encrypted on this server and never returned to the browser."
+                        }
+                      >
+                        <input
+                          type="password"
+                          value={values.geminiKey || ""}
+                          onChange={(e) => change("geminiKey", e.target.value)}
+                          autoComplete="new-password"
+                          placeholder={
+                            settings.geminiKeyConfigured
+                              ? "•••••••• · saved"
+                              : "Paste your Gemini API key"
+                          }
+                        />
+                      </Field>
+                      <div className="form-grid">
+                        <Field label="Model identifier">
+                          <input
+                            value={values.geminiModel || ""}
+                            onChange={(e) =>
+                              change("geminiModel", e.target.value)
+                            }
+                            placeholder="gemini-3.1-flash-lite"
+                          />
+                        </Field>
+                        <Field label="Daily AI requests · team limit">
+                          <input
+                            type="number"
+                            min={1}
+                            max={1000}
+                            value={values.aiDailyLimit || "50"}
+                            onChange={(e) =>
+                              change("aiDailyLimit", e.target.value)
+                            }
+                          />
+                        </Field>
+                      </div>
+                      <div className="actions">
+                        <Button
+                          variant="secondary"
+                          busy={busy === "save"}
+                          onClick={() =>
+                            save(["geminiKey", "geminiModel", "aiDailyLimit"])
+                          }
+                        >
+                          <Save size={15} />
+                          Save AI setup
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          disabled={!!!settings.geminiKeyConfigured || !!busy}
+                          onClick={async () => {
+                            setBusy("test");
+                            setError("");
+                            try {
+                              await post("/ai/test");
+                              ctx.notify(
+                                "Gemini returned a valid test response.",
+                              );
+                              await ctx.refresh();
+                            } catch (e: any) {
+                              setError(e.message);
+                            } finally {
+                              setBusy("");
+                            }
+                          }}
+                          busy={busy === "test"}
+                        >
+                          Test connection
+                        </Button>
+                        {!!settings.geminiKeyConfigured && (
+                          <button
+                            className="icon-button"
+                            aria-label="Remove Gemini key"
+                            onClick={() => clearSecret("geminiKey")}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="muted">
+                      Your administrator manages the shared AI key.
+                    </p>
+                  )}
+                  <div className="usage-meter">
+                    <span>
+                      Today’s usage{" "}
+                      <strong>
+                        {ctx.overview.aiRequests} / {ctx.overview.aiLimit}{" "}
+                        requests
+                      </strong>
+                    </span>
+                    <div className="bar-track">
+                      <i
+                        style={{
+                          width:
+                            Math.min(
+                              100,
+                              (ctx.overview.aiRequests / ctx.overview.aiLimit) *
+                                100,
+                            ) + "%",
+                        }}
+                      />
+                    </div>
+                    <small>
+                      {ctx.overview.aiTokens.toLocaleString()} tokens recorded ·
+                      daily counters reset at 00:00 UTC
+                    </small>
+                  </div>
+                  <details className="setup-guide">
+                    <summary>Get a key when you’re ready</summary>
+                    <ol>
+                      <li>
+                        Create a key in{" "}
+                        <External href="https://aistudio.google.com/apikey">
+                          Google AI Studio
+                        </External>
+                        .
+                      </li>
+                      <li>
+                        Check model availability and free-tier limits for your
+                        Google project.
+                      </li>
+                      <li>
+                        Paste the key above, save, then test the connection.
+                      </li>
+                    </ol>
+                    <p>
+                      Free-tier availability is controlled by Google. Free-tier
+                      inputs may be used to improve Google’s products; check the
+                      provider’s terms before sharing personal or confidential
+                      information. This app logs request counts and tokens, not
+                      source prompts.
+                    </p>
+                  </details>
+                </div>
+              </section>
+              <BrowserCaptureSettings ctx={ctx} />
             </div>
-          </section>
-          <BrowserCaptureSettings ctx={ctx} />
-
-        </div>
+          </details>
+        </>
       )}
       {tab === "workspace" && admin && (
         <div className="settings-grid">

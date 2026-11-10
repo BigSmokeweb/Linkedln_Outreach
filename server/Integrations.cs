@@ -6,12 +6,12 @@ using System.Text.Json.Nodes;
 
 namespace LeadDesk;
 
-public class GeminiService(DeskDb db, SettingsService settings, IHttpClientFactory factory)
+public class GeminiService(DeskDb db, SettingsService settings, IHttpClientFactory factory, PersonalConnections personal)
 {
     static readonly SemaphoreSlim Gate = new(1, 1);
-    public async Task<JsonNode> Generate(string actor, string task, string system, string text, object schema)
+    public async Task<JsonNode> Generate(string actor, string task, string system, string text, object schema, string? keyOverride = null)
     {
-        var key = await settings.Get("geminiKey"); if (key == "") throw new DeskError("Add your Gemini API key in Settings to enable AI. Manual entry and CSV imports are available now.", 503);
+        var key = keyOverride ?? personal.GeminiKey ?? await settings.Get("geminiKey"); if (key == "") throw new DeskError("Add your Gemini API key in Settings to enable AI. Manual entry and CSV imports are available now.", 503);
         if (text.Length > 35000) throw new DeskError("Please use at most 35,000 characters per AI request.");
         var model = await settings.Get("geminiModel"); if (!System.Text.RegularExpressions.Regex.IsMatch(model, @"^gemini-[a-zA-Z0-9.\-]+$")) throw new DeskError("Choose a valid Gemini model in Settings.");
         var today = DateTime.UtcNow.Date; AiUsage usage;

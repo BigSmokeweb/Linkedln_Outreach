@@ -139,6 +139,14 @@ export default function App() {
   }, [data]);
   useEffect(() => {
     const p = new URLSearchParams(location.search);
+    if (p.has("personalLinkedin")) {
+      notify(
+        p.get("personalLinkedin") === "connected"
+          ? "Your LinkedIn account is connected privately in this browser."
+          : "LinkedIn sign-in was cancelled.",
+      );
+      history.replaceState(null, "", location.pathname + location.hash);
+    }
     if (p.has("linkedin")) {
       notify(
         p.get("linkedin") === "connected"

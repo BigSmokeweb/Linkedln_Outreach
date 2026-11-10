@@ -20,7 +20,7 @@ export async function prepareShowcase(sourcePath,destinationDirectory) {
     target.prepare('INSERT INTO Staff (Id,Name,Email,PasswordHash,Role,Active,CreatedAt) VALUES (?,?,?,?,?,?,?)').run(owner,'Showcase workspace','showcase@example.invalid','','Admin',1,now);
     const setting=target.prepare('INSERT INTO Settings (Key,Value) VALUES (?,?)');
     setting.run('workspaceOwnerId',owner);
-    for(const key of ['geminiKey','geminiModel','linkedinClientId','linkedinClientSecret','linkedinCallback']){
+    for(const key of ['geminiKey','geminiModel','linkedinClientId','linkedinClientSecret','linkedinCallback','linkedinPersonalCallback']){
       const row=source.prepare('SELECT Value FROM Settings WHERE Key=?').get(key);if(row)setting.run(key,row.Value);
     }
     // A showcase has its own conservative request allowance. Provider quota is still shared.

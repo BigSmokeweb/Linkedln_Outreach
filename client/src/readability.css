@@ -1,4 +1,59 @@
 /* Secondary copy remains readable on the light surfaces. */
+.personal-connections-note {
+  margin: -4px 0 22px;
+  font-size: 13px;
+  color: #6d7c61;
+}
+.workspace-connection-setup > summary {
+  cursor: pointer;
+  padding: 18px 0;
+  color: #365440;
+  font-weight: 500;
+}
+.workspace-connection-setup[open] > summary {
+  margin-bottom: 10px;
+}
+.personal-connections {
+  margin-bottom: 24px;
+}
+.personal-connections .field {
+  margin: 18px 0;
+}
+.personal-connections .actions {
+  margin-top: 18px;
+}
+.personal-fallback {
+  display: block;
+  margin-top: 18px;
+  color: #6d7c61;
+  line-height: 1.7;
+}
+.personal-setup-note {
+  margin-top: 20px;
+  padding: 16px;
+  background: #f5f7ef;
+  border: 1px solid #e3e9da;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.personal-setup-note p {
+  margin: 8px 0;
+}
+.personal-setup-note summary {
+  cursor: pointer;
+  color: #365440;
+}
+.personal-setup-note ol {
+  padding-left: 18px;
+}
+.personal-setup-note .callback-box {
+  margin: 12px 0;
+}
+.personal-setup-note code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
 .panel.category-sidebar {
   display: block;
   overflow: hidden;

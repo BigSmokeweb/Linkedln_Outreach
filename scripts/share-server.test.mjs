@@ -2,7 +2,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {once} from 'node:events';
-import {allowed,createShareServer} from './share-server.mjs';
+import {allowed,createShareServer,privateCookies} from './share-server.mjs';
+
+test('private connection routes do not expose owner administration',()=>{
+ for(const [method,path] of [['GET','/api/personal/connections'],['POST','/api/personal/gemini'],['DELETE','/api/personal/gemini'],['POST','/api/personal/linkedin/start'],['DELETE','/api/personal/linkedin'],['GET','/auth/personal/linkedin/callback']])assert.equal(allowed(method,path),true);
+ for(const [method,path] of [['PUT','/api/personal/gemini'],['POST','/auth/personal/linkedin/callback'],['GET','/api/personal/gemini']])assert.equal(allowed(method,path),false);
+ assert.equal(privateCookies('secret=owner; LeadDesk.Personal.Gemini=encrypted; LeadDesk.Personal.LinkedIn=chunks-2; LeadDesk.Personal.LinkedInC1=part1; LeadDesk.Personal.LinkedInC2=part2; LeadDesk.LinkedInState=owner-state; other=bad'),'LeadDesk.Personal.Gemini=encrypted; LeadDesk.Personal.LinkedIn=chunks-2; LeadDesk.Personal.LinkedInC1=part1; LeadDesk.Personal.LinkedInC2=part2');
+});
 
 test('allows normal pipeline and real AI work',()=>{
  assert.equal(allowed('POST','/api/browser-capture/import-many'),true);
@@ -13,7 +19,7 @@ test('blocks owner-only administrative operations',()=>{
 });
 test('gateway validates origins, strips credentials, preserves extension authentication and masks owner email',async()=>{
  let received;
- const upstream=http.createServer((req,res)=>{received={url:req.url,headers:req.headers};res.setHeader('Content-Type','application/json');if(req.url==='/api/workspace')res.end(JSON.stringify({user:{id:'owner',name:'Owner',email:'private@example.test'},access:'open'}));else if(req.url==='/api/integrations')res.end(JSON.stringify({geminiConfigured:true,linkedin:{email:'private@example.test',expired:false},callback:'private-callback'}));else res.end('{}');});
+ const upstream=http.createServer((req,res)=>{received={url:req.url,headers:req.headers};res.setHeader('Content-Type','application/json');res.setHeader('Set-Cookie',['LeadDesk.Personal.Gemini=encrypted; HttpOnly; Secure; SameSite=Lax; Path=/','OwnerSession=private; HttpOnly']);if(req.url==='/api/workspace')res.end(JSON.stringify({user:{id:'owner',name:'Owner',email:'private@example.test'},access:'open'}));else if(req.url==='/api/integrations')res.end(JSON.stringify({geminiConfigured:true,linkedin:{email:'private@example.test',expired:false},callback:'private-callback'}));else res.end('{}');});
  upstream.listen(0,'127.0.0.1');await once(upstream,'listening');
  const origin='https://sample-demo.trycloudflare.com';
  const gateway=createShareServer({origin,upstream:'http://127.0.0.1:'+upstream.address().port});gateway.listen(0,'127.0.0.1');await once(gateway,'listening');
@@ -21,6 +27,7 @@ test('gateway validates origins, strips credentials, preserves extension authent
  try{
   const workspace=await (await fetch(base+'/api/workspace',{headers:{Cookie:'secret=1',Authorization:'Bearer private'}})).json();assert.equal(workspace.publicShare,true);assert.equal(workspace.user.email,'');assert.equal(received.headers.cookie,undefined);assert.equal(received.headers.authorization,undefined);
   const integration=await(await fetch(base+'/api/integrations')).json();assert.equal(integration.geminiConfigured,true);assert.equal(integration.linkedin.email,'');assert.equal(integration.callback,'');
+  const own=await fetch(base+'/api/personal/connections',{headers:{Cookie:'LeadDesk.Personal.Gemini=encrypted; secret=owner','X-Lead-Desk-Public-Origin':'https://evil.test'}});assert.equal(received.headers.cookie,'LeadDesk.Personal.Gemini=encrypted');assert.equal(received.headers['x-lead-desk-public-origin'],origin);assert.equal(own.headers.getSetCookie().length,1);assert.match(own.headers.getSetCookie()[0],/^LeadDesk.Personal.Gemini=/);
   assert.equal((await fetch(base+'/api/settings')).status,403);
   assert.equal((await fetch(base+'/api/leads',{method:'POST',headers:{'X-Lead-Desk':'1',Origin:'https://evil.test'}})).status,403);
   assert.equal((await fetch(base+'/api/leads',{method:'POST'})).status,403);
