@@ -7,6 +7,8 @@ export interface Staff {
 }
 export interface Category {
   id: string;
+  group?: string;
+  sourceUrl?: string;
   name: string;
   audience: string;
   signal: string;

@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   Bookmark,
   CheckCircle2,
-  ChevronRight,
   Compass,
   ExternalLink,
   FileInput,
@@ -17,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Context } from "./App";
 import type { Criteria, SavedSearch, SearchLink } from "./types";
+import ServicePicker from "./ServicePicker";
 import { api, post, del, emptyCriteria } from "./lib";
 import {
   Badge,
@@ -126,43 +126,20 @@ export default function Discovery({
         </div>
       </div>
       <div className="discovery-layout">
-        <aside className="panel category-sidebar">
-          <div className="category-heading">
-            <span className="step">01</span>
-            <div>
-              <h2>Choose your service</h2>
-              <p>Who can you help?</p>
-            </div>
-          </div>
-          {ctx.categories.map((c) => (
-            <button
-              className={
-                "category-option " +
-                (c.id === criteria.categoryId ? "selected" : "")
-              }
-              key={c.id}
-              onClick={() =>
-                setCriteria({
-                  ...emptyCriteria,
-                  titles: c.titles,
-                  keywords: c.keywords,
-                  phrases: c.phrases,
-                  jobs: c.jobs,
-                  categoryId: c.id,
-                })
-              }
-            >
-              <span className="category-radio">
-                {c.id === criteria.categoryId && <span />}
-              </span>
-              <div>
-                <strong>{c.name}</strong>
-                <small>{c.audience}</small>
-              </div>
-              <ChevronRight size={14} />
-            </button>
-          ))}
-        </aside>
+        <ServicePicker
+          categories={ctx.categories}
+          selectedId={criteria.categoryId}
+          onSelect={(c) =>
+            setCriteria({
+              ...emptyCriteria,
+              titles: c.titles,
+              keywords: c.keywords,
+              phrases: c.phrases,
+              jobs: c.jobs,
+              categoryId: c.id,
+            })
+          }
+        />
         <div className="discovery-main">
           <section className="panel search-builder">
             <div className="panel-heading">

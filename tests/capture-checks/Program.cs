@@ -1,5 +1,7 @@
 using LeadDesk;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 var source = "Priya Demo\nFounder & Managing Partner\nExample Legal LLP\nGreater Delhi Area\nData Privacy Lawyer\nI advise businesses on DPDP compliance.";
 var input = new CaptureInput(source, "https://www.linkedin.com/in/priya-demo/?trk=example");
@@ -56,4 +58,31 @@ Check("draft context includes captured profile details and source notes", () => 
 Check("unapproved leads may be drafted without approving outreach", () => OutreachDrafting.Validate(new Lead { Approved = false }, "Email"));
 Check("do-not-contact and sample restrictions still apply to drafts", () => { Reject(() => OutreachDrafting.Validate(new Lead { DoNotContact = true }, "Email")); Reject(() => OutreachDrafting.Validate(new Lead { IsSample = true }, "Email")); });
 Check("drafts reject unsupported channels", () => Reject(() => OutreachDrafting.Validate(new Lead(), "Direct API send")));
+Check("website catalogue has 62 distinct linked services with discovery defaults", () => {
+    var services = ServiceCatalog.Services;
+    Assert(services.Count == 62 && services.Select(s => s.Id).Distinct().Count() == 62 && services.Select(s => s.SourceUrl).Distinct().Count() == 62);
+    Assert(services.Select(s => s.Group).Distinct().Count() == 9);
+    foreach (var service in services) {
+        Assert(new Uri(service.SourceUrl).Host == "nolegalpaisa.com" && !string.IsNullOrWhiteSpace(service.Name) && !string.IsNullOrWhiteSpace(service.Audience) && !string.IsNullOrWhiteSpace(service.Phrases));
+        Assert(!string.IsNullOrWhiteSpace(Discovery.PeopleQuery(new(Titles: service.Titles, Keywords: service.Keywords, CategoryId: service.Id))));
+    }
+});
+Check("catalogue upgrades existing workspaces idempotently without replacing user data", () => {
+    using var connection = new SqliteConnection("Data Source=:memory:"); connection.Open();
+    using var db = new DeskDb(new DbContextOptionsBuilder<DeskDb>().UseSqlite(connection).Options);
+    db.Database.EnsureCreated();
+    db.Categories.Add(new Category { Id = "dpdp", Name = "My privacy service", Titles = "Custom CTO" });
+    db.Categories.Add(new Category { Id = "custom-service", Name = "User-created service", Keywords = "custom" });
+    db.Categories.Add(new Category { Id = "funded", Name = "Funded Startups", Titles = "Existing founder search" });
+    db.Leads.Add(new Lead { Id = "existing-lead", Name = "Existing person", CategoryId = "dpdp" });
+    db.Settings.Add(new AppSetting { Key = "preserve-setting", Value = "unchanged" });
+    db.SaveChanges();
+    Seed.Initialize(db).GetAwaiter().GetResult(); Seed.Initialize(db).GetAwaiter().GetResult();
+    Assert(db.Categories.Count() == 66 && db.Categories.Find("dpdp")!.Name == "My privacy service" && db.Categories.Find("dpdp")!.Titles == "Custom CTO");
+    Assert(db.Categories.Find("custom-service")!.Keywords == "custom" && db.Categories.Find("general") != null);
+    Assert(db.Categories.Find("funded")!.Name == "Fundraising Support" && db.Categories.Find("funded")!.Titles == "Existing founder search");
+    Assert(db.Leads.Single().CategoryId == "dpdp" && db.Settings.Find("preserve-setting")!.Value == "unchanged");
+    db.Categories.Remove(db.Categories.Find("gst-registration-online")!); db.SaveChanges();
+    Seed.Initialize(db).GetAwaiter().GetResult(); Assert(db.Categories.Count() == 66);
+});
 Console.WriteLine($"{passed} capture and drafting checks passed.");

@@ -149,8 +149,8 @@ public static class Seed
 
     public static async Task Initialize(DeskDb db)
     {
-        await db.Database.EnsureCreatedAsync(); if (await db.Categories.AnyAsync()) return;
-        db.Categories.AddRange(
+        await db.Database.EnsureCreatedAsync();
+        var defaults = new[] {
          C("general", "Any other search", "Anyone you describe: partners, investors, vendors or clients", "Describe the business need", "Founder, Director", "business", "looking for recommendations", ""),
          C("virtual-counsel", "Virtual Legal Counsel", "Growing SMEs and startups without an in-house lawyer", "Contract questions, expansion or legal hiring", "Founder, CEO, COO", "startup, SME", "legal advice, contract review", "legal counsel"),
          C("protection", "Legal Protection Plan", "Private limited companies and LLPs needing CA, CS and legal support", "Compliance workload or an upcoming filing", "Founder, Director, CFO", "private limited, LLP", "company compliance, annual filing", "company secretary"),
@@ -160,8 +160,11 @@ public static class Seed
          C("dpdp", "RAAJAH DPDP Compliance", "SaaS, fintech, healthtech and edtech holding customer data", "Privacy hiring, data incidents or DPDP discussions", "CTO, Data Protection Officer, Head of Compliance, CISO, Founder", "SaaS, fintech, healthtech", "DPDP Act compliance, DPDP Rules, data protection officer India", "data protection officer OR privacy counsel"),
          C("contracts", "E-stamped Contracts", "HR, operations and procurement teams signing agreements", "Hiring growth or high-volume contract operations", "Head of HR, COO, Procurement Head", "HR, operations, procurement", "employment agreement, vendor contracts", "HR operations"),
          C("funded", "Funded Startups", "Founders raising or closing an investment round", "Funding announcement or new investment", "Founder, CEO, CFO", "startup, venture backed", "raised funding, seed round, series A", "finance head"),
-         C("professionals", "Professional Empanelment", "Lawyers, CAs and CSs who could join or refer work", "Collaboration or professional partnership", "Lawyer, Chartered Accountant, Company Secretary", "law firm, CA, CS", "professional collaboration, referral partner", ""));
+         C("professionals", "Professional Empanelment", "Lawyers, CAs and CSs who could join or refer work", "Collaboration or professional partnership", "Lawyer, Chartered Accountant, Company Secretary", "law firm, CA, CS", "professional collaboration, referral partner", "") };
+        var existingIds = await db.Categories.Select(c => c.Id).ToListAsync();
+        db.Categories.AddRange(defaults.Where(c => !existingIds.Contains(c.Id)));
         await db.SaveChangesAsync();
+        await ServiceCatalog.AddMissing(db);
     }
     static Category C(string id, string name, string audience, string signal, string titles, string keywords, string phrases, string jobs) => new() { Id = id, Name = name, Audience = audience, Signal = signal, Titles = titles, Keywords = keywords, Phrases = phrases, Jobs = jobs };
 }
