@@ -6,9 +6,19 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-var builder = WebApplication.CreateBuilder(args);
+var portable = File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.json"));
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = portable ? AppContext.BaseDirectory : null });
+if (portable)
+{
+    builder.Configuration["Desktop:Enabled"] = "true";
+    builder.Configuration["DataDirectory"] = DesktopHosting.DefaultDirectory;
+    builder.Configuration["Database:Provider"] = "Sqlite";
+    builder.Configuration["Database:ConnectionString"] = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = Path.Combine(DesktopHosting.DefaultDirectory, "workspace.db") }.ToString();
+}
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false).AddEnvironmentVariables().AddCommandLine(args);
 var dataDirectory = Path.GetFullPath(builder.Configuration["DataDirectory"] ?? ".data");
+if (DesktopHosting.Command(builder.Configuration, dataDirectory)) return;
+DesktopHosting.Configure(builder, dataDirectory);
 Directory.CreateDirectory(dataDirectory); Directory.CreateDirectory(Path.Combine(dataDirectory, "keys"));
 builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys"))).SetApplicationName("NoLegalPaisa.LeadDesk");
 builder.Services.AddSingleton<WorkspaceHost>(); builder.Services.AddScoped<WorkspaceAccess>(); builder.Services.AddScoped<RootSettings>();
@@ -20,6 +30,7 @@ builder.Services.AddScoped<BrowserCaptureService>();
 builder.Services.AddScoped<CapturePreparationService>();
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 2_000_000);
 var app = builder.Build();
+DesktopHosting.Started(app, dataDirectory);
 await app.Services.GetRequiredService<WorkspaceHost>().Initialize();
 app.Use(async (ctx, next) =>
 {
@@ -73,6 +84,7 @@ app.MapGet("/api/workspace", async (HttpContext c, PersonalConnections personal,
 app.MapGet("/auth/linkedin/callback", LinkedInOAuth.Callback);
 app.MapGet(PersonalConnections.CallbackPath, (PersonalConnections personal, RootSettings settings, IHttpClientFactory factory) => personal.FinishLinkedIn(settings, factory));
 var api = app.MapGroup("/api");
+api.MapGet("/desktop/status", (IConfiguration config) => new { enabled = DesktopHosting.Enabled(config), secureUrl = DesktopHosting.Enabled(config) ? DesktopHosting.SecureUrl(config) : "" });
 api.MapGet("/personal/connections", (PersonalConnections personal, SettingsService settings, RootSettings provider) => personal.Status(settings, provider));
 api.MapPost("/personal/gemini", async (PersonalKeyInput input, HttpContext c, PersonalConnections personal, GeminiService ai, SettingsService settings, DeskDb db) => { await personal.ConnectGemini(input.Key, ai, c.UserId(), settings, db); return Results.Ok(new { ok = true }); });
 api.MapDelete("/personal/gemini", async (PersonalConnections personal, SettingsService settings, DeskDb db) => { await settings.Set("geminiKey", ""); await db.SaveChangesAsync(); personal.Clear("Gemini"); return Results.Ok(new { ok = true }); });

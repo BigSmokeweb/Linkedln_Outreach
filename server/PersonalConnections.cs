@@ -15,7 +15,7 @@ public record PersonalLinkedInApp(string ClientId, string ClientSecret, string C
 
 // Identity/state cookies contain authenticated ciphertext only. Gemini keys are encrypted
 // in the selected workspace database. Keys/tokens never enter JavaScript storage or API responses.
-public sealed class PersonalConnections(IHttpContextAccessor accessor, IDataProtectionProvider protection)
+public sealed class PersonalConnections(IHttpContextAccessor accessor, IDataProtectionProvider protection, IConfiguration? config = null)
 {
     public const string CallbackPath = "/auth/personal/linkedin/callback";
     const string Prefix = "LeadDesk.Personal.";
@@ -84,7 +84,11 @@ public sealed class PersonalConnections(IHttpContextAccessor accessor, IDataProt
     }
     public async Task ConnectGemini(string? input, GeminiService ai, string actor, SettingsService settings, DeskDb db)
     {
-        _ = Origin();
+        // Desktop keys are written to the local encrypted database, never to an HTTP cookie.
+        // Only the explicitly enabled, unproxied loopback owner console can use this path.
+        var localDesktop = config != null && DesktopHosting.Enabled(config) && LocalOwnerApp &&
+            Context.Items["WorkspaceScope"] is WorkspaceScope { LocalConsole: true };
+        if (!localDesktop) _ = Origin();
         var key = ValidateKey(input);
         await ai.Generate(actor, "connect personal Gemini", "Return a short connection confirmation.", "Confirm this API key can generate a response.", GeminiService.Schema(new() { ["message"] = GeminiService.Str }), key);
         await settings.Set("geminiKey", key); await db.SaveChangesAsync();

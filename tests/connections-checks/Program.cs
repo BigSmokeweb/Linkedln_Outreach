@@ -123,6 +123,20 @@ await Check("invalid, expired and insecure app setup cannot enable sign-in", asy
     await Reject(() => Personal(PublicBrowser("LeadDesk.Personal.App=" + expired)).StartLinkedIn(settings));
     var insecure = Browser(); insecure.Request.Scheme = "http"; await Reject(() => { Personal(insecure).SaveApp(new("valid-id", "valid-secret")); return Task.CompletedTask; });
 });
+await Check("portable Gemini accepts only the explicitly enabled loopback owner console over HTTP", async () => {
+    using var c = new SqliteConnection("Data Source=:memory:"); c.Open(); using var ownDb = new DeskDb(new DbContextOptionsBuilder<DeskDb>().UseSqlite(c).Options); ownDb.Database.EnsureCreated();
+    var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["Desktop:Enabled"] = "true" }).Build();
+    var ownSettings = new SettingsService(ownDb, protection, cfg);
+    PersonalConnections Desktop(DefaultHttpContext context) => new(new FixedAccessor { HttpContext = context }, protection, cfg);
+    DefaultHttpContext Local() { var context = Browser(); context.Request.Scheme = "http"; context.Items["WorkspaceScope"] = new WorkspaceScope("local", "owner", true, true, null); return context; }
+    var local = Local(); await Desktop(local).ConnectGemini(visitorKey, new GeminiService(ownDb, ownSettings, network), "owner", ownSettings, ownDb); Assert(await ownSettings.Get("geminiKey") == visitorKey);
+    var calls = network.Calls;
+    var remote = Local(); remote.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.9");
+    var wrongHost = Local(); wrongHost.Request.Host = new("remote.example");
+    var wrongScope = Local(); wrongScope.Items.Remove("WorkspaceScope");
+    foreach(var context in new[] {remote,wrongHost,wrongScope}) await Reject(() => Desktop(context).ConnectGemini(visitorKey, new GeminiService(ownDb, ownSettings, network), "owner", ownSettings, ownDb));
+    Assert(network.Calls == calls && await settings.Get("geminiKey") == ownerKey);
+});
 Console.WriteLine($"{passed} private connection checks passed; no external provider calls.");
 
 sealed class Provider : HttpMessageHandler, IHttpClientFactory

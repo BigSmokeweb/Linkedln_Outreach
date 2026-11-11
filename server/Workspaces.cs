@@ -21,11 +21,17 @@ public sealed class WorkspaceHost(IConfiguration config)
     public string OwnerId { get; private set; } = "";
     public string DataDirectory => Path.GetFullPath(config["DataDirectory"] ?? ".data");
     public string OwnerKey => Hash("owner:" + OwnerId);
+    public bool DesktopMode => DesktopHosting.Enabled(config);
     public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
     public void ConfigureRoot(DbContextOptionsBuilder options)
     {
+#if PORTABLE_SQLITE
+        if (config["Database:Provider"]?.Equals("MySql", StringComparison.OrdinalIgnoreCase) == true) throw new InvalidOperationException("The portable edition uses SQLite. Use the server edition for MySQL.");
+        options.UseSqlite(config["Database:ConnectionString"]!);
+#else
         if (config["Database:Provider"]?.Equals("MySql", StringComparison.OrdinalIgnoreCase) == true) options.UseMySQL(config["Database:ConnectionString"]!);
         else options.UseSqlite(config["Database:ConnectionString"]!);
+#endif
     }
     public DeskDb Root()
     {
@@ -87,6 +93,23 @@ public sealed class WorkspaceHost(IConfiguration config)
         return new(key, owner.Value, false, false, null);
     }
     public WorkspaceScope LocalOwner() => new(OwnerKey, OwnerId, true, true, null);
+    public async Task BindFirstDesktopIdentity(PersonalLinkedIn identity)
+    {
+        if (!DesktopMode || identity.ClientId == "") return;
+        var gate = locks.GetOrAdd("desktop-owner", _ => new SemaphoreSlim(1, 1)); await gate.WaitAsync();
+        try
+        {
+            await using var db = Root();
+            if (await db.LinkedInAccounts.FindAsync(OwnerId) != null) return;
+            var clientId = await db.Settings.FindAsync("linkedinClientId");
+            if (clientId != null && clientId.Value != "" && clientId.Value != identity.ClientId) return;
+            if (clientId == null) { clientId = new() { Key = "linkedinClientId" }; db.Settings.Add(clientId); }
+            clientId.Value = identity.ClientId;
+            db.LinkedInAccounts.Add(new() { StaffId = OwnerId, Sub = identity.Sub, Name = identity.Name, Email = identity.Email, ExpiresAt = identity.ExpiresAt, ProtectedToken = "" });
+            await db.SaveChangesAsync();
+        }
+        finally { gate.Release(); }
+    }
     static string SessionKey(PersonalLinkedIn identity) => "revoked:" + Hash(identity.Sub + ":" + identity.ClientId + ":" + (identity.SessionId == "" ? identity.Token : identity.SessionId));
     public async Task<bool> IsRevoked(PersonalLinkedIn identity)
     {
@@ -118,6 +141,11 @@ public sealed class WorkspaceAccess(WorkspaceHost host, PersonalConnections pers
             var identity = personal.LinkedIn;
             if (identity != null && identity.ExpiresAt > DateTime.UtcNow && identity.Sub != "" && !await host.IsRevoked(identity))
             {
+                // The first verified desktop identity adopts the existing local workspace,
+                // so adding LinkedIn after Gemini/capture does not hide those keys or leads.
+                if (context.Request.Headers["X-Lead-Desk-Public-Origin"].Count == 0 &&
+                    context.Connection.RemoteIpAddress is IPAddress local && IPAddress.IsLoopback(local) &&
+                    (context.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]")) await host.BindFirstDesktopIdentity(identity);
                 // The protected identity was verified through this exact developer app's OAuth flow.
                 var clientId = identity.ClientId == "" ? await provider.Get("linkedinClientId") : identity.ClientId;
                 scope = await host.ForIdentity(identity, clientId);

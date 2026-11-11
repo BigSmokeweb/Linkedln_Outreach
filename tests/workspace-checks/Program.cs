@@ -63,6 +63,17 @@ try
     await Check("extension pairing codes and tokens are independently bound to workspaces", async () => { Assert(BrowserCaptureService.WorkspaceForToken(tokenA, host.OwnerKey) == alice.Key && BrowserCaptureService.WorkspaceForToken(tokenB, host.OwnerKey) == bob.Key); await ac.Authorize(Extension(tokenA)); await bc.Authorize(Extension(tokenB)); await Reject(() => bc.Authorize(Extension(bob.Key + tokenA[64..]))); await ac.Revoke(Extension()); await Reject(() => ac.Authorize(Extension(tokenA))); await bc.Authorize(Extension(tokenB)); });
     await Check("untrusted extension workspace IDs cannot create a database", async () => { var key = new string('f', 64); await Reject(() => host.ForExtension(key)); Assert(!Directory.Exists(Path.Combine(directoryRoot, "workspaces", key))); });
     await Check("legacy owner extension credentials remain usable", async () => { await using var root = host.Root(); var token = new string('A', 64); var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))); root.Settings.Add(new() { Key = "browserCaptureCredential", Value = protection.CreateProtector("LeadDesk.BrowserCapture.v1").Protect(JsonSerializer.Serialize(new CaptureCredential(hash, new string('a', 32), DateTime.UtcNow))) }); await root.SaveChangesAsync(); Assert(BrowserCaptureService.WorkspaceForToken(token, host.OwnerKey) == host.OwnerKey); await new BrowserCaptureService(root, protection).Authorize(Extension(token)); });
+    await Check("first desktop LinkedIn sign-in preserves local leads and the existing Gemini key", async () => {
+        var desktopDirectory = Path.Combine(directoryRoot, "desktop"); Directory.CreateDirectory(desktopDirectory);
+        var desktopConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["Desktop:Enabled"]="true", ["Database:ConnectionString"]="Data Source="+Path.Combine(desktopDirectory,"desktop.db"), ["DataDirectory"]=desktopDirectory }).Build();
+        var desktopHost = new WorkspaceHost(desktopConfig); await desktopHost.Initialize();
+        await using(var original = desktopHost.Root()) { original.Leads.Add(new() { Id="desktop-existing", Name="Existing local lead", OwnerId=desktopHost.OwnerId }); var st = new SettingsService(original,protection,desktopConfig); await st.Set("geminiKey","existing-desktop-key"); await original.SaveChangesAsync(); }
+        var context = Browser(Session(Identity("desktop-person") with { ClientId="desktop-app" }),publicRequest:false);
+        var accessor = new FixedAccessor { HttpContext=context }; var access = new WorkspaceAccess(desktopHost,new PersonalConnections(accessor,protection,desktopConfig),new RootSettings(desktopHost,protection,desktopConfig),accessor);
+        Assert(await access.Select(context) && access.Current.IsOwner && access.Current.OwnerId==desktopHost.OwnerId);
+        await using(var retained = desktopHost.Open(access.Current)) { Assert((await retained.Leads.SingleAsync()).Id=="desktop-existing" && await new SettingsService(retained,protection,desktopConfig).Get("geminiKey")=="existing-desktop-key"); }
+        var other=await desktopHost.ForIdentity(Identity("another-person") with {ClientId="desktop-app"},"desktop-app"); Assert(!other.IsOwner);
+    });
     Console.WriteLine($"{passed} private workspace checks passed.");
 }
 finally { SqliteClear(); if (directoryRoot.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)) Directory.Delete(directoryRoot, true); }

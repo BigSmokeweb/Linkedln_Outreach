@@ -23,10 +23,18 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [desktop, setDesktop] = useState<{
+    enabled: boolean;
+    secureUrl: string;
+  } | null>(null);
   const load = () =>
     api<PersonalStatus>("/personal/connections").then(setStatus);
   useEffect(() => {
     load().catch((e) => setError(e.message));
+    if (!ctx.publicShare)
+      api("/desktop/status")
+        .then(setDesktop)
+        .catch(() => {});
   }, []);
   async function action(
     kind: string,
@@ -61,6 +69,16 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
   const linked = status?.linkedin && !status.linkedin.expired;
   return (
     <>
+      {desktop?.enabled && location.protocol === "http:" && (
+        <div className="info-box">
+          <span>
+            Gemini and browser capture work here. For LinkedIn account sign-in,
+            open{" "}
+            <a href={desktop.secureUrl + "/#settings"}>secure local settings</a>{" "}
+            after completing the certificate steps in QUICKSTART.html.
+          </span>
+        </div>
+      )}
       <p className="personal-connections-note">
         Your leads and connections belong to your private workspace.
       </p>
