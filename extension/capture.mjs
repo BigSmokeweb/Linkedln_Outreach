@@ -1,4 +1,4 @@
-export const APP_URLS = ['https://localhost:7443', 'http://127.0.0.1:5080'];
+export const APP_URLS = ['https://localhost:7443', 'http://127.0.0.1:5080', 'https://nolegalpaisa-lead-desk.unstopabletoxic.chatgpt.site'];
 export function capturePayload(text, pageUrl) {
   let url;
   try {url=new URL(pageUrl);} catch {throw new Error('Open a LinkedIn profile or an individual post first.');}

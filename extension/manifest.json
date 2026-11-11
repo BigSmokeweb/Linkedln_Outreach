@@ -2,12 +2,31 @@
   "manifest_version": 3,
   "name": "Lead Desk Capture",
   "description": "Capture a displayed LinkedIn People results page in one click, or selected profile text, into your paired Lead Desk for review.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "minimum_chrome_version": "120",
-  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
-  "host_permissions": ["https://localhost:7443/*", "http://127.0.0.1:5080/*"],
-  "optional_host_permissions": ["https://*.trycloudflare.com/*"],
-  "background": {"service_worker": "background.js", "type": "module"},
-  "action": {"default_title": "People results: add all to Lead Desk · Profiles: save selected text"},
-  "options_ui": {"page": "options.html", "open_in_tab": true}
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "https://localhost:7443/*",
+    "http://127.0.0.1:5080/*"
+  ],
+  "optional_host_permissions": [
+    "https://*.trycloudflare.com/*",
+    "https://nolegalpaisa-lead-desk.unstopabletoxic.chatgpt.site/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "People results: add all to Lead Desk · Profiles: save selected text"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }

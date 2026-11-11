@@ -1,0 +1,21 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const root=path.resolve(import.meta.dirname,'..');
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.zip':'application/zip','.webp':'image/webp'};
+const clientDist=fs.existsSync(path.join(root,'client/dist'))?path.join(root,'client/dist'):path.join(root,'../client/dist');
+const assets={};
+function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,entry.name);if(entry.isDirectory())walk(p);else assets['/'+path.relative(clientDist,p).replaceAll('\\','/')]={type:types[path.extname(p)]||'application/octet-stream',base64:fs.readFileSync(p).toString('base64')};}}
+walk(clientDist);
+const catalog=JSON.parse(fs.readFileSync(path.join(root,'worker/catalog.json'),'utf8'));
+if(catalog.length!==65)throw Error('Expected the full service catalogue.');
+const generated=`export const CATALOG=${JSON.stringify(catalog)};\nexport const ASSETS=${JSON.stringify(assets)};\n`;
+fs.writeFileSync(path.join(root,'worker/generated.mjs'),generated);
+fs.mkdirSync(path.join(root,'dist/server'),{recursive:true});
+fs.mkdirSync(path.join(root,'dist/.openai'),{recursive:true});
+let source=fs.readFileSync(path.join(root,'worker/index.mjs'),'utf8');
+source=source.replace("import { CATALOG, ASSETS } from './generated.mjs';",generated);
+fs.writeFileSync(path.join(root,'dist/server/index.js'),source);
+fs.copyFileSync(path.join(root,'.openai/hosting.json'),path.join(root,'dist/.openai/hosting.json'));
+fs.cpSync(path.join(root,'drizzle'),path.join(root,'dist/drizzle'),{recursive:true});
+await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+console.log(`Built standalone Worker with ${Object.keys(assets).length} assets and ${catalog.length} services.`);

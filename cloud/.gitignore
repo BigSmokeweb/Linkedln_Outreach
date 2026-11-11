@@ -1,0 +1,4 @@
+dist/
+worker/generated.mjs
+node_modules/
+.env*
