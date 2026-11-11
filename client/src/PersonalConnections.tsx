@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Copy, Linkedin, Sparkles } from "lucide-react";
+import { CheckCircle2, Linkedin, Sparkles } from "lucide-react";
 import type { Context } from "./App";
 import { api, del, post } from "./lib";
 import { Badge, Button, External, Field } from "./components";
+import LinkedInAppSetup from "./LinkedInAppSetup";
 
 type PersonalStatus = {
   geminiConfigured: boolean;
@@ -168,6 +169,11 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
                 </div>
               </div>
             )}
+            <LinkedInAppSetup
+              onReady={() => {
+                void load().catch((e) => setError(e.message));
+              }}
+            />
             <p>
               Continue to LinkedIn, choose your account and approve the identity
               permissions. Your LinkedIn password is entered only on LinkedIn.
@@ -197,62 +203,6 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
                 </Button>
               )}
             </div>
-            {status && !status.linkedinReady && (
-              <div className="personal-setup-note">
-                <strong>One-time owner setup needed</strong>
-                <p>
-                  The app owner needs to enable LinkedIn sign-in for this
-                  website address. Visitors will then connect with one button.
-                </p>
-                <details>
-                  <summary>Owner setup instructions</summary>
-                  <ol>
-                    <li>
-                      In the LinkedIn developer app, enable{" "}
-                      <strong>
-                        Sign In with LinkedIn using OpenID Connect
-                      </strong>
-                      .
-                    </li>
-                    <li>
-                      Add the callback below under{" "}
-                      <strong>Auth → Authorized redirect URLs</strong>.
-                    </li>
-                    <li>
-                      In the showcase owner controls at 127.0.0.1:5084, open
-                      Settings and save this same address as the{" "}
-                      <strong>Visitor LinkedIn callback URL</strong>.
-                    </li>
-                  </ol>
-                  <div className="callback-box">
-                    <code>
-                      {status.callback || "Open this app using HTTPS."}
-                    </code>
-                    <button
-                      className="icon-button"
-                      aria-label="Copy visitor callback URL"
-                      disabled={!status.callback}
-                      onClick={() =>
-                        navigator.clipboard
-                          .writeText(status.callback)
-                          .then(() => ctx.notify("Visitor callback copied."))
-                          .catch(() =>
-                            ctx.notify(
-                              "Select and copy the callback manually.",
-                              true,
-                            ),
-                          )
-                      }
-                    >
-                      <Copy size={15} />
-                    </button>
-                  </div>
-                  <External href="https://www.linkedin.com/developers/apps">
-                    Open LinkedIn Developer Portal
-                  </External>
-                </details>
-              </div>
-            )}
             <small className="personal-fallback">
               Connects your identity. Capture people with the browser extension;
               review and send messages yourself.

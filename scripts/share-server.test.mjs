@@ -5,6 +5,9 @@ import {once} from 'node:events';
 import {allowed,createShareServer,privateCookies} from './share-server.mjs';
 
 test('private connection routes do not expose owner administration',()=>{
+ for(const method of ['GET','POST'])assert.equal(allowed(method,'/api/personal/linkedin/app'),true);
+ assert.equal(allowed('PUT','/api/personal/linkedin/app'),false);
+ assert.equal(privateCookies('Owner=secret; LeadDesk.Personal.App=encrypted-app'),'LeadDesk.Personal.App=encrypted-app');
  for(const [method,path] of [['POST','/api/auth/logout'],['GET','/api/browser-capture'],['POST','/api/browser-capture/pairing-code'],['DELETE','/api/browser-capture/pairing']])assert.equal(allowed(method,path),true);
  for(const [method,path] of [['GET','/api/personal/connections'],['POST','/api/personal/gemini'],['DELETE','/api/personal/gemini'],['POST','/api/personal/linkedin/start'],['DELETE','/api/personal/linkedin'],['GET','/auth/personal/linkedin/callback']])assert.equal(allowed(method,path),true);
  for(const [method,path] of [['PUT','/api/personal/gemini'],['POST','/auth/personal/linkedin/callback'],['GET','/api/personal/gemini']])assert.equal(allowed(method,path),false);

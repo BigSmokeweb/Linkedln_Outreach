@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 const readRoutes = /^(?:\/api\/(?:health|workspace|staff|categories|overview|integrations|export|searches|ai\/usage)|\/api\/leads(?:\/[^/]+(?:\/outreach)?)?)$/;
 const writeRoutes = /^(?:\/api\/(?:discovery|leads|leads\/import|searches|ai\/(?:test|build-search|extract-leads|draft-message|prepare-lead))|\/api\/leads\/[^/]+\/(?:outreach|restore))$/;
 const extensionRoutes = /^\/api\/browser-capture\/(?:pair|status|import|import-many)$/;
-const privateCookieName = /^LeadDesk\.Personal\.(?:Gemini|LinkedIn|State)(?:C[1-4])?$/;
+const privateCookieName = /^LeadDesk\.Personal\.(?:Gemini|LinkedIn|State|App)(?:C[1-4])?$/;
 export function privateCookies(header='') {
   return header.split(';').map(part=>part.trim()).filter(part=>{
     const at=part.indexOf('=');return at>0&&privateCookieName.test(part.slice(0,at))&&/^[A-Za-z0-9_.=-]{0,8000}$/.test(part.slice(at+1));
@@ -20,6 +20,7 @@ export function allowed(method, path) {
   if(path==='/api/browser-capture/pairing')return method==='DELETE';
   if(path==='/api/personal/gemini')return ['POST','DELETE'].includes(method);
   if(path==='/api/personal/linkedin/start')return method==='POST';
+  if(path==='/api/personal/linkedin/app')return method==='GET'||method==='POST';
   if(path==='/api/personal/linkedin')return method==='DELETE';
   if(extensionRoutes.test(path))return ['GET','POST','OPTIONS'].includes(method);
   if(method==='GET'||method==='HEAD')return !path.startsWith('/api')&&!path.startsWith('/auth') || readRoutes.test(path);

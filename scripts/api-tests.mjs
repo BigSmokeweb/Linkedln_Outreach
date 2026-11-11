@@ -90,6 +90,18 @@ try{
  const privateCookies=JSON.parse(mint.stdout.trim());
  const publicHeaders={'X-Lead-Desk-Public-Origin':'https://sample-demo.trycloudflare.com'};
  const as=(who,path,options={})=>req(path,{...options,headers:{...publicHeaders,...(who?{Cookie:privateCookies[who]}:{}),...options.headers}});
+ await check('visitors can configure only their own developer app before signing in',async()=>{
+  const empty=await as(null,'/personal/linkedin/app');assert.equal(empty.configured,false);assert.equal(empty.clientId,'');assert.equal(empty.callback,'https://sample-demo.trycloudflare.com/auth/personal/linkedin/callback');
+  await as(null,'/personal/linkedin/app',{method:'POST',headers:{'X-Lead-Desk':''},body:{clientId:'visitor-app',clientSecret:'visitor-secret'},status:403});
+  await as(null,'/personal/linkedin/app',{method:'POST',body:{clientId:'bad id',clientSecret:'visitor-secret'},status:400});
+  const response=await fetch(base+'/api/personal/linkedin/app',{method:'POST',headers:{...publicHeaders,'Content-Type':'application/json','X-Lead-Desk':'1'},body:JSON.stringify({clientId:'visitor-app',clientSecret:'visitor-secret'})});assert.equal(response.status,200);
+  const jar=response.headers.getSetCookie().find(c=>c.startsWith('LeadDesk.Personal.App=')).split(';')[0];assert.ok(!jar.includes('visitor-secret'));assert.ok(!JSON.stringify(await response.json()).includes('visitor-secret'));
+  const own=await as(null,'/personal/linkedin/app',{headers:{Cookie:jar}});assert.equal(own.configured,true);assert.equal(own.clientId,'visitor-app');assert.equal(own.clientSecret,undefined);
+  const workspace=await as(null,'/workspace',{headers:{Cookie:jar}});assert.equal(workspace.authenticated,false);assert.equal(workspace.linkedinReady,true);
+  const start=await as(null,'/personal/linkedin/start',{method:'POST',headers:{Cookie:jar}});assert.equal(new URL(start.url).searchParams.get('client_id'),'visitor-app');assert.ok(!start.url.includes('visitor-secret'));
+  assert.equal((await as(null,'/personal/linkedin/app')).configured,false);await as(null,'/personal/linkedin/start',{method:'POST',status:503});await as(null,'/leads',{headers:{Cookie:jar},status:401});
+  const logout=await fetch(base+'/api/auth/logout',{method:'POST',headers:{...publicHeaders,'X-Lead-Desk':'1',Cookie:jar}});assert.equal(logout.status,200);assert.ok(logout.headers.getSetCookie().some(c=>c.startsWith('LeadDesk.Personal.App=;')));
+ });
  let aliceSession,bobSession,aliceLead,bobLead,aliceSearch,privateTokenA,privateTokenB;
  await check('public visitors must sign in before any workspace data can be read',async()=>{const state=await as(null,'/workspace');assert.equal(state.authenticated,false);assert.equal(state.user,null);for(const path of ['/leads','/overview','/export','/staff','/categories','/searches','/integrations','/ai/usage','/personal/connections','/browser-capture'])await as(null,path,{status:401});});
  await check('different LinkedIn identities get empty independent workspaces',async()=>{aliceSession=await as('alice','/workspace');bobSession=await as('bob','/workspace');assert.equal(aliceSession.authenticated,true);assert.equal(aliceSession.access,'private');assert.notEqual(aliceSession.user.id,bobSession.user.id);assert.notEqual(aliceSession.user.id,admin.id);for(const who of ['alice','bob']){assert.deepEqual(await as(who,'/leads'),[]);assert.deepEqual(await as(who,'/searches'),[]);assert.equal((await as(who,'/staff')).length,1);assert.equal((await as(who,'/categories')).length,65);}});

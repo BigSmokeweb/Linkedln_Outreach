@@ -55,7 +55,8 @@ public sealed class WorkspaceHost(IConfiguration config)
     {
         await using var root = Root();
         var original = await root.LinkedInAccounts.FindAsync(OwnerId);
-        if (original != null && original.Sub == identity.Sub) return new(OwnerKey, OwnerId, true, false, identity);
+        var originalClientId = (await root.Settings.FindAsync("linkedinClientId"))?.Value ?? config["Secrets:linkedinClientId"] ?? "";
+        if (original != null && original.Sub == identity.Sub && clientId == originalClientId) return new(OwnerKey, OwnerId, true, false, identity);
         var key = Hash("linkedin:" + clientId + ":" + identity.Sub);
         if (!initialized.TryGetValue(key, out var owner))
         {
@@ -117,8 +118,9 @@ public sealed class WorkspaceAccess(WorkspaceHost host, PersonalConnections pers
             var identity = personal.LinkedIn;
             if (identity != null && identity.ExpiresAt > DateTime.UtcNow && identity.Sub != "" && !await host.IsRevoked(identity))
             {
-                var clientId = await provider.Get("linkedinClientId");
-                if (identity.ClientId == "" || identity.ClientId == clientId) scope = await host.ForIdentity(identity, clientId);
+                // The protected identity was verified through this exact developer app's OAuth flow.
+                var clientId = identity.ClientId == "" ? await provider.Get("linkedinClientId") : identity.ClientId;
+                scope = await host.ForIdentity(identity, clientId);
             }
             // Only an unproxied loopback request can use the recovery/owner console.
             // The public gateway always overwrites and sends its public-origin marker.

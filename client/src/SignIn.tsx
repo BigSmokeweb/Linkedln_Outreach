@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Linkedin, ShieldCheck } from "lucide-react";
 import { post } from "./lib";
 import { Button } from "./components";
+import LinkedInAppSetup from "./LinkedInAppSetup";
 
 export default function SignIn({ ready }: { ready: boolean }) {
+  const [appReady, setAppReady] = useState(ready);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   async function signIn() {
@@ -29,7 +31,8 @@ export default function SignIn({ ready }: { ready: boolean }) {
           Sign in with LinkedIn to open your private workspace. Your leads,
           searches and messages stay with your account.
         </p>
-        <Button busy={busy} disabled={!ready} onClick={signIn}>
+        <LinkedInAppSetup onReady={setAppReady} />
+        <Button busy={busy} disabled={!appReady} onClick={signIn}>
           <Linkedin size={18} />
           Continue with LinkedIn
         </Button>
@@ -38,16 +41,15 @@ export default function SignIn({ ready }: { ready: boolean }) {
             {error}
           </div>
         )}
-        {!ready && (
+        {!appReady && (
           <p className="signin-help">
-            LinkedIn sign-in needs the app owner’s setup for this website
-            address.
+            Save your own developer app above, then continue to LinkedIn.
           </p>
         )}
         <small>
           <ShieldCheck size={15} />
-          New accounts start with an empty pipeline. Sign in on another device
-          to return to the same workspace.
+          New accounts start with an empty pipeline. Return using the same
+          LinkedIn account and developer app.
         </small>
       </section>
     </main>
