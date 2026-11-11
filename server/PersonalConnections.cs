@@ -7,12 +7,12 @@ using System.Text.RegularExpressions;
 
 namespace LeadDesk;
 
-public record PersonalLinkedIn(string Sub, string Name, string Email, string Token, DateTime ExpiresAt);
+public record PersonalLinkedIn(string Sub, string Name, string Email, string Token, DateTime ExpiresAt, string ClientId = "", string SessionId = "");
 public record PersonalKeyInput(string? Key = "");
 public record PersonalOAuthState(string Nonce, string Callback, DateTime ExpiresAt);
 
-// These cookies contain authenticated ciphertext only. Keys/tokens never enter shared settings,
-// JavaScript storage, API responses or URLs, and another browser cannot read this browser's cookies.
+// Identity/state cookies contain authenticated ciphertext only. Gemini keys are encrypted
+// in the selected workspace database. Keys/tokens never enter JavaScript storage or API responses.
 public sealed class PersonalConnections(IHttpContextAccessor accessor, IDataProtectionProvider protection)
 {
     public const string CallbackPath = "/auth/personal/linkedin/callback";
@@ -48,32 +48,31 @@ public sealed class PersonalConnections(IHttpContextAccessor accessor, IDataProt
         cookies.AppendResponseCookie(Context, Prefix + kind, Protector(kind).Protect(JsonSerializer.Serialize(value)), new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = "/", Expires = expires, IsEssential = true });
     }
     public void Clear(string kind) => cookies.DeleteCookie(Context, Prefix + kind, new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = "/" });
-    sealed record KeyCookie(string Key, DateTime ExpiresAt);
-    public string? GeminiKey { get { var value = Read<KeyCookie>("Gemini"); return value != null && value.ExpiresAt > DateTime.UtcNow ? value.Key : null; } }
     public PersonalLinkedIn? LinkedIn => Read<PersonalLinkedIn>("LinkedIn");
-    public void SaveGemini(string key) => Write("Gemini", new KeyCookie(key, DateTime.UtcNow.AddDays(30)), DateTime.UtcNow.AddDays(30));
     public static string ValidateKey(string? key)
     {
         key = (key ?? "").Trim();
         if (!Regex.IsMatch(key, @"^AIza[A-Za-z0-9_-]{30,100}$")) throw new DeskError("Paste a valid Gemini API key from Google AI Studio.");
         return key;
     }
-    public async Task ConnectGemini(string? input, GeminiService ai, string actor)
+    public async Task ConnectGemini(string? input, GeminiService ai, string actor, SettingsService settings, DeskDb db)
     {
         _ = Origin();
         var key = ValidateKey(input);
         await ai.Generate(actor, "connect personal Gemini", "Return a short connection confirmation.", "Confirm this API key can generate a response.", GeminiService.Schema(new() { ["message"] = GeminiService.Str }), key);
-        SaveGemini(key);
+        await settings.Set("geminiKey", key); await db.SaveChangesAsync();
+        Clear("Gemini");
     }
-    public async Task<object> Status(SettingsService settings)
+    public async Task<object> Status(SettingsService settings, ISettingsReader? app = null)
     {
+        app ??= settings;
         var account = LinkedIn;
         string callback;
         try { callback = Callback; } catch (DeskError) { callback = ""; }
-        var appConfigured = await settings.Get("linkedinClientId") != "" && await settings.Get("linkedinClientSecret") != "";
-        return new { geminiConfigured = GeminiKey != null, workspaceGeminiAvailable = await settings.Get("geminiKey") != "", linkedin = account == null ? null : new { account.Name, account.Email, account.ExpiresAt, expired = account.ExpiresAt <= DateTime.UtcNow }, linkedinReady = appConfigured && callback != "" && await settings.Get("linkedinPersonalCallback") == callback, callback, appConfigured };
+        var appConfigured = await app.Get("linkedinClientId") != "" && await app.Get("linkedinClientSecret") != "";
+        return new { geminiConfigured = await settings.Get("geminiKey") != "", workspaceGeminiAvailable = false, linkedin = account == null ? null : new { account.Name, account.Email, account.ExpiresAt, expired = account.ExpiresAt <= DateTime.UtcNow }, linkedinReady = appConfigured && callback != "" && await app.Get("linkedinPersonalCallback") == callback, callback, appConfigured };
     }
-    public async Task<string> StartLinkedIn(SettingsService settings)
+    public async Task<string> StartLinkedIn(ISettingsReader settings)
     {
         var callback = Callback;
         var id = await settings.Get("linkedinClientId");
@@ -82,7 +81,7 @@ public sealed class PersonalConnections(IHttpContextAccessor accessor, IDataProt
         Write("State", state, state.ExpiresAt);
         return "https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=" + Uri.EscapeDataString(id) + "&redirect_uri=" + Uri.EscapeDataString(callback) + "&scope=openid%20profile%20email&state=" + state.Nonce;
     }
-    public async Task<IResult> FinishLinkedIn(SettingsService settings, IHttpClientFactory factory)
+    public async Task<IResult> FinishLinkedIn(ISettingsReader settings, IHttpClientFactory factory)
     {
         var state = Read<PersonalOAuthState>("State");
         Clear("State");
@@ -106,7 +105,8 @@ public sealed class PersonalConnections(IHttpContextAccessor accessor, IDataProt
         var email = profile?["email"]?.GetValue<string>() ?? "";
         if (sub.Length is < 1 or > 500 || name.Length > 200 || email.Length > 254) throw new DeskError("LinkedIn returned an invalid identity.", 502);
         var expires = DateTime.UtcNow.AddSeconds(Math.Min(seconds, 60 * 60 * 24 * 30));
-        Write("LinkedIn", new PersonalLinkedIn(sub, name, email, bearer, expires), expires);
+        if (LinkedIn?.Sub != sub) Clear("Gemini");
+        Write("LinkedIn", new PersonalLinkedIn(sub, name, email, bearer, expires, await settings.Get("linkedinClientId"), Convert.ToHexString(RandomNumberGenerator.GetBytes(24))), expires);
         return Results.Redirect("/?personalLinkedin=connected#settings");
     }
 }

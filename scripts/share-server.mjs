@@ -14,6 +14,10 @@ export function privateCookies(header='') {
 export function allowed(method, path) {
   if(path==='/auth/personal/linkedin/callback')return method==='GET';
   if(path==='/api/personal/connections')return method==='GET';
+  if(path==='/api/auth/logout')return method==='POST';
+  if(path==='/api/browser-capture')return method==='GET';
+  if(path==='/api/browser-capture/pairing-code')return method==='POST';
+  if(path==='/api/browser-capture/pairing')return method==='DELETE';
   if(path==='/api/personal/gemini')return ['POST','DELETE'].includes(method);
   if(path==='/api/personal/linkedin/start')return method==='POST';
   if(path==='/api/personal/linkedin')return method==='DELETE';
@@ -56,7 +60,7 @@ export function createShareServer({origin, upstream='http://127.0.0.1:5084'}) {
       const response=await fetch(upstream+url.pathname+url.search,{method,headers,body:chunks.length?Buffer.concat(chunks):undefined,redirect:'manual',signal:AbortSignal.timeout(115000)});
       const personalCookies=response.headers.getSetCookie().filter(value=>privateCookieName.test(value.slice(0,value.indexOf('='))));
       if(personalCookies.length)res.setHeader('Set-Cookie',personalCookies);
-      if(path==='/api/workspace'&&response.ok){const data=await response.json();data.publicShare=true;data.access='showcase';data.user.email='';return json(200,data);}
+      if(path==='/api/workspace'&&response.ok){const data=await response.json();data.publicShare=true;return json(200,data);}
       if(path==='/api/integrations'&&response.ok){const data=await response.json();if(data.linkedin)data.linkedin.email='';data.callback='';return json(200,data);}
       if(path==='/api/staff'&&response.ok){const data=await response.json();return json(200,data.map(s=>({...s,email:''})));}
       for(const [key,value] of response.headers)if(!['set-cookie','connection','transfer-encoding','content-length','content-encoding'].includes(key))res.setHeader(key,value);

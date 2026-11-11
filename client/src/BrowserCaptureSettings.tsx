@@ -83,16 +83,16 @@ export default function BrowserCaptureSettings({ ctx }: { ctx: Context }) {
           </li>
           <li>
             Generate a one-time code here. In the extension’s setup page, choose
-            this local app’s address, paste the code and select{" "}
+            this app’s address, paste the code and select{" "}
             <strong>Pair extension</strong>.
           </li>
           <li>
             Pin the LD icon. On People search results, click LD to import the
-            displayed people together. On an individual profile or post,
-            select relevant text first, then click LD for AI-assisted capture.
-            Review saved leads before outreach. Existing installations: reload
-            Lead Desk Capture in chrome://extensions after an update; pairing
-            is preserved.
+            displayed people together. On an individual profile or post, select
+            relevant text first, then click LD for AI-assisted capture. Review
+            saved leads before outreach. Existing installations: reload Lead
+            Desk Capture in chrome://extensions after an update; pairing is
+            preserved.
           </li>
         </ol>
         <div className="actions">

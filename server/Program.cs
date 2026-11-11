@@ -11,7 +11,8 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
 var dataDirectory = Path.GetFullPath(builder.Configuration["DataDirectory"] ?? ".data");
 Directory.CreateDirectory(dataDirectory); Directory.CreateDirectory(Path.Combine(dataDirectory, "keys"));
 builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys"))).SetApplicationName("NoLegalPaisa.LeadDesk");
-builder.Services.AddDbContext<DeskDb>(o => { var cs = builder.Configuration["Database:ConnectionString"]!; if (builder.Configuration["Database:Provider"]?.Equals("MySql", StringComparison.OrdinalIgnoreCase) == true) o.UseMySQL(cs); else o.UseSqlite(cs); });
+builder.Services.AddSingleton<WorkspaceHost>(); builder.Services.AddScoped<WorkspaceAccess>(); builder.Services.AddScoped<RootSettings>();
+builder.Services.AddScoped<DeskDb>(sp => sp.GetRequiredService<WorkspaceHost>().Open(sp.GetRequiredService<WorkspaceAccess>().Current));
 builder.Services.AddScoped<SettingsService>(); builder.Services.AddScoped<GeminiService>(); builder.Services.AddHttpClient();
 builder.Services.AddHttpContextAccessor(); builder.Services.AddScoped<PersonalConnections>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
@@ -19,22 +20,15 @@ builder.Services.AddScoped<BrowserCaptureService>();
 builder.Services.AddScoped<CapturePreparationService>();
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 2_000_000);
 var app = builder.Build();
-string workspaceOwnerId;
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<DeskDb>();
-    await Seed.Initialize(db);
-    workspaceOwnerId = await Seed.WorkspaceOwner(db);
-}
+await app.Services.GetRequiredService<WorkspaceHost>().Initialize();
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff"; ctx.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin"; ctx.Response.Headers["X-Frame-Options"] = "DENY";
     ctx.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
     if (ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/auth")) ctx.Response.Headers.CacheControl = "no-store";
-    // A single shared workspace replaces account authentication. Existing ownership IDs remain intact.
-    ctx.Items["WorkspaceOwnerId"] = workspaceOwnerId;
     try
     {
+        if (ctx.Request.Path == "/auth/linkedin/callback") { if (ctx.Request.Headers["X-Lead-Desk-Public-Origin"].Count != 0 || ctx.Connection.RemoteIpAddress is not System.Net.IPAddress remote || !System.Net.IPAddress.IsLoopback(remote)) throw new DeskError("Use the local owner console for this callback.", 403); var ownerScope = app.Services.GetRequiredService<WorkspaceHost>().LocalOwner(); ctx.Items["WorkspaceScope"] = ownerScope; ctx.Items["WorkspaceOwnerId"] = ownerScope.OwnerId; }
         var extensionRoute = BrowserCaptureService.IsExtensionRoute(ctx.Request.Path);
         if (extensionRoute)
         {
@@ -48,8 +42,17 @@ app.Use(async (ctx, next) =>
                 ctx.Response.StatusCode = 204; return;
             }
             BrowserCaptureService.RequestExtension(ctx);
+            string captureWorkspace;
+            if (ctx.Request.Path == "/api/browser-capture/pair") { ctx.Request.EnableBuffering(); PairInput? pair; try { pair = await JsonSerializer.DeserializeAsync<PairInput>(ctx.Request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web)); } catch (JsonException) { throw new DeskError("Invalid pairing request."); } finally { ctx.Request.Body.Position = 0; } captureWorkspace = BrowserCaptureService.WorkspaceForCode(pair?.Code ?? ""); }
+            else captureWorkspace = BrowserCaptureService.WorkspaceForToken(ctx.Request.Headers["X-Lead-Desk-Capture"].ToString(), app.Services.GetRequiredService<WorkspaceHost>().OwnerKey);
+            await ctx.RequestServices.GetRequiredService<WorkspaceAccess>().Select(ctx, captureWorkspace);
             if (origin != "") { ctx.Response.Headers.AccessControlAllowOrigin = origin; ctx.Response.Headers.Vary = "Origin"; }
             if (ctx.Request.Path != "/api/browser-capture/pair") await ctx.RequestServices.GetRequiredService<BrowserCaptureService>().Authorize(ctx);
+        }
+        if (!extensionRoute && ctx.Request.Path.StartsWithSegments("/api") && ctx.Request.Path != "/api/health" && ctx.Request.Path != "/api/personal/linkedin/start" && ctx.Request.Path != "/api/auth/logout")
+        {
+            var selected = await ctx.RequestServices.GetRequiredService<WorkspaceAccess>().Select(ctx);
+            if (!selected && ctx.Request.Path != "/api/workspace") throw new DeskError("Sign in with LinkedIn to open your private workspace.", 401);
         }
         if (!extensionRoute && ctx.Request.Path.StartsWithSegments("/api") && (HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method) || HttpMethods.IsDelete(ctx.Request.Method)))
         {
@@ -66,15 +69,16 @@ app.Use(async (ctx, next) =>
 });
 app.MapGet("/api/health", () => new { status = "ok", version = "1.0.0" });
 var leadGate = new SemaphoreSlim(1, 1);
-app.MapGet("/api/workspace", async (HttpContext c, DeskDb db) => new { user = Security.Public(await c.Staff(db)), access = "open" });
+app.MapGet("/api/workspace", async (HttpContext c, PersonalConnections personal, RootSettings provider) => { if (c.Items["WorkspaceScope"] is not WorkspaceScope scope) { string callback; try { callback = personal.Callback; } catch (DeskError) { callback = ""; } var ready = callback != "" && await provider.Get("linkedinPersonalCallback") == callback && await provider.Get("linkedinClientId") != "" && await provider.Get("linkedinClientSecret") != ""; return Results.Ok(new { authenticated = false, user = (object?)null, access = "signin", linkedinReady = ready }); } var db = c.RequestServices.GetRequiredService<DeskDb>(); var staff = await c.Staff(db); return Results.Ok(new { authenticated = true, user = new { staff.Id, name = scope.Identity?.Name ?? staff.Name, email = scope.Identity?.Email ?? staff.Email, staff.Role, staff.Active }, access = scope.LocalConsole ? "owner-console" : "private", localOwnerConsole = scope.LocalConsole }); });
 app.MapGet("/auth/linkedin/callback", LinkedInOAuth.Callback);
-app.MapGet(PersonalConnections.CallbackPath, (PersonalConnections personal, SettingsService settings, IHttpClientFactory factory) => personal.FinishLinkedIn(settings, factory));
+app.MapGet(PersonalConnections.CallbackPath, (PersonalConnections personal, RootSettings settings, IHttpClientFactory factory) => personal.FinishLinkedIn(settings, factory));
 var api = app.MapGroup("/api");
-api.MapGet("/personal/connections", (PersonalConnections personal, SettingsService settings) => personal.Status(settings));
-api.MapPost("/personal/gemini", async (PersonalKeyInput input, HttpContext c, PersonalConnections personal, GeminiService ai) => { await personal.ConnectGemini(input.Key, ai, c.UserId()); return Results.Ok(new { ok = true }); });
-api.MapDelete("/personal/gemini", (PersonalConnections personal) => { personal.Clear("Gemini"); return Results.Ok(new { ok = true }); });
-api.MapPost("/personal/linkedin/start", async (PersonalConnections personal, SettingsService settings) => new { url = await personal.StartLinkedIn(settings) });
-api.MapDelete("/personal/linkedin", (PersonalConnections personal) => { personal.Clear("LinkedIn"); return Results.Ok(new { ok = true }); });
+api.MapGet("/personal/connections", (PersonalConnections personal, SettingsService settings, RootSettings provider) => personal.Status(settings, provider));
+api.MapPost("/personal/gemini", async (PersonalKeyInput input, HttpContext c, PersonalConnections personal, GeminiService ai, SettingsService settings, DeskDb db) => { await personal.ConnectGemini(input.Key, ai, c.UserId(), settings, db); return Results.Ok(new { ok = true }); });
+api.MapDelete("/personal/gemini", async (PersonalConnections personal, SettingsService settings, DeskDb db) => { await settings.Set("geminiKey", ""); await db.SaveChangesAsync(); personal.Clear("Gemini"); return Results.Ok(new { ok = true }); });
+api.MapPost("/personal/linkedin/start", async (PersonalConnections personal, RootSettings settings) => new { url = await personal.StartLinkedIn(settings) });
+api.MapPost("/auth/logout", async (PersonalConnections personal, WorkspaceHost workspaces) => { if (personal.LinkedIn is PersonalLinkedIn identity) await workspaces.Revoke(identity); personal.Clear("LinkedIn"); personal.Clear("Gemini"); personal.Clear("State"); return Results.Ok(new { ok = true }); });
+api.MapDelete("/personal/linkedin", async (PersonalConnections personal, WorkspaceHost workspaces) => { if (personal.LinkedIn is PersonalLinkedIn identity) await workspaces.Revoke(identity); personal.Clear("LinkedIn"); personal.Clear("Gemini"); personal.Clear("State"); return Results.Ok(new { ok = true }); });
 api.MapGet("/browser-capture", async (BrowserCaptureService capture) => await capture.Status());
 api.MapPost("/browser-capture/pairing-code", (BrowserCaptureService capture) => capture.NewCode());
 api.MapDelete("/browser-capture/pairing", async (HttpContext c, BrowserCaptureService capture) => { await capture.Revoke(c); return Results.Ok(new { ok = true }); });
@@ -131,7 +135,7 @@ api.MapPost("/browser-capture/import", async (CaptureInput input, HttpContext c,
     }
     finally { leadGate.Release(); }
 });
-api.AddEndpointFilter(async (context, next) => { await context.HttpContext.Staff(context.HttpContext.RequestServices.GetRequiredService<DeskDb>()); return await next(context); });
+api.AddEndpointFilter(async (context, next) => { var path = context.HttpContext.Request.Path; if (path != "/api/personal/linkedin/start" && path != "/api/auth/logout") await context.HttpContext.Staff(context.HttpContext.RequestServices.GetRequiredService<DeskDb>()); return await next(context); });
 api.MapGet("/staff", async (DeskDb db) => await db.Staff.Select(s => new { s.Id, s.Name, s.Email, s.Role, s.Active }).ToListAsync());
 api.MapPost("/staff", async (StaffRequest i, HttpContext c, DeskDb db) => { var actor = await c.Admin(db); ValidatePerson(i.Name, i.Email); var email = Security.Email(i.Email, true); if (await db.Staff.AnyAsync(x => x.Email == email)) throw new DeskError("That email is already registered.", 409); var s = new Staff { Name = i.Name.Trim(), Email = email, Role = "Staff" }; db.Staff.Add(s); await db.SaveChangesAsync(); return Results.Ok(Security.Public(s)); });
 api.MapPost("/staff/{id}/active", async (string id, Dictionary<string, bool> input, HttpContext c, DeskDb db) => { var actor = await c.Admin(db); if (id == actor.Id) throw new DeskError("The workspace owner must remain active."); var s = await db.Staff.FindAsync(id) ?? throw new DeskError("Team member not found.", 404); s.Active = input.GetValueOrDefault("active"); await db.SaveChangesAsync(); return Results.Ok(Security.Public(s)); });
@@ -173,7 +177,7 @@ api.MapPut("/settings", async (Dictionary<string, string> input, HttpContext c, 
     foreach (var (key, value) in input) if (!SettingsService.Secrets.Contains(key) || value != "") await s.Set(key, value); if (input.ContainsKey("targetCities")) { var all = await db.Leads.Include(x => x.Checks).ToListAsync(); foreach (var l in all) { Leads.Score(l, input["targetCities"]); l.Version++; } } await db.SaveChangesAsync(); return Results.Ok(await s.Public());
 });
 api.MapDelete("/settings/secrets/{key}", async (string key, HttpContext c, DeskDb db, SettingsService s) => { var actor = await c.Admin(db); if (!SettingsService.Secrets.Contains(key)) throw new DeskError("Unknown secret."); await s.Set(key, ""); await db.SaveChangesAsync(); return Results.Ok(new { ok = true }); });
-api.MapGet("/integrations", async (HttpContext c, DeskDb db, SettingsService s, PersonalConnections personal) => { var a = await db.LinkedInAccounts.FindAsync(c.UserId()); return new { geminiConfigured = personal.GeminiKey != null || await s.Get("geminiKey") != "", geminiModel = await s.Get("geminiModel"), linkedinConfigured = await s.Get("linkedinClientId") != "" && await s.Get("linkedinClientSecret") != "", linkedin = a == null ? null : new { name = a.Name, email = a.Email, expiresAt = a.ExpiresAt, expired = a.ExpiresAt <= DateTime.UtcNow }, callback = await s.Get("linkedinCallback") }; });
+api.MapGet("/integrations", async (HttpContext c, DeskDb db, SettingsService s, PersonalConnections personal) => { var own = personal.LinkedIn; var a = await db.LinkedInAccounts.FindAsync(c.UserId()); object? linkedIn = own != null ? new { name = own.Name, email = own.Email, expiresAt = own.ExpiresAt, expired = own.ExpiresAt <= DateTime.UtcNow } : a == null ? null : new { name = a.Name, email = a.Email, expiresAt = a.ExpiresAt, expired = a.ExpiresAt <= DateTime.UtcNow }; return new { geminiConfigured = await s.Get("geminiKey") != "", geminiModel = await s.Get("geminiModel"), linkedinConfigured = await s.Get("linkedinClientId") != "" && await s.Get("linkedinClientSecret") != "", linkedin = linkedIn, callback = await s.Get("linkedinCallback") }; });
 api.MapPost("/integrations/linkedin/start", async (HttpContext c, DeskDb db, SettingsService s, IDataProtectionProvider p) => new { url = await LinkedInOAuth.Start(c, db, s, p) });
 api.MapDelete("/integrations/linkedin", async (HttpContext c, DeskDb db) => { var a = await db.LinkedInAccounts.FindAsync(c.UserId()); if (a != null) { db.LinkedInAccounts.Remove(a); await db.SaveChangesAsync(); } return Results.Ok(new { ok = true }); });
 api.MapPost("/discovery", (SearchCriteria criteria) => Discovery.Links(criteria));

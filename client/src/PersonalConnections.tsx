@@ -6,7 +6,6 @@ import { Badge, Button, External, Field } from "./components";
 
 type PersonalStatus = {
   geminiConfigured: boolean;
-  workspaceGeminiAvailable: boolean;
   linkedin: {
     name: string;
     email: string;
@@ -62,8 +61,7 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
   return (
     <>
       <p className="personal-connections-note">
-        Your connections are private to this browser. The lead pipeline is
-        shared.
+        Your leads and connections belong to your private workspace.
       </p>
       {error && (
         <div className="error-box" role="alert">
@@ -96,8 +94,8 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
               label="Gemini API key"
               hint={
                 status?.geminiConfigured
-                  ? "Your saved key stays hidden. Paste a new key to replace it."
-                  : "Used for your AI requests in this browser."
+                  ? "Your workspace key stays hidden. Paste a new key to replace it."
+                  : "Saved encrypted for your workspace and available on your other signed-in devices."
               }
             >
               <input
@@ -133,7 +131,7 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
                     action(
                       "remove-gemini",
                       () => del("/personal/gemini"),
-                      "Your Gemini key was removed from this browser.",
+                      "Your Gemini key was removed from your workspace.",
                     )
                   }
                 >
@@ -141,11 +139,6 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
                 </Button>
               )}
             </div>
-            {!status?.geminiConfigured && status?.workspaceGeminiAvailable && (
-              <small className="personal-fallback">
-                Workspace Gemini is available until you connect your own key.
-              </small>
-            )}
           </div>
         </section>
         <section className="panel service-card">
@@ -171,7 +164,7 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
                 <span className="service-account-dot" />
                 <div>
                   <strong>{status.linkedin.name}</strong>
-                  <small>Connected only in this browser</small>
+                  <small>Signed in to your private workspace</small>
                 </div>
               </div>
             )}
@@ -196,7 +189,7 @@ export default function PersonalConnections({ ctx }: { ctx: Context }) {
                     action(
                       "remove-linkedin",
                       () => del("/personal/linkedin"),
-                      "Your LinkedIn connection was removed from this browser.",
+                      "Signed out of your private workspace.",
                     )
                   }
                 >

@@ -57,7 +57,7 @@ try {
  $state=@{url=$shareUrl;tunnelPid=$tunnel.Id;gatewayPid=$gateway.Id;showcasePid=$showcase.Id;tunnelStart=$tunnel.StartTime.ToUniversalTime().ToString('O');gatewayStart=$gateway.StartTime.ToUniversalTime().ToString('O');showcaseStart=$showcase.StartTime.ToUniversalTime().ToString('O');startedAt=[DateTime]::UtcNow.ToString('O')}
  $state | ConvertTo-Json | Set-Content -LiteralPath $statePath
  Write-Host "Public live showcase: $shareUrl"
- Write-Host 'Anyone with this link can use the separate showcase pipeline and real AI. Existing leads and activity are not copied.'
+ Write-Host 'Visitors sign in with LinkedIn to open their own private workspace and connect their own Gemini key. New accounts start empty.'
  Write-Host 'Showcase owner controls and extension pairing codes: http://127.0.0.1:5084/#settings'
  Write-Host 'Keep this computer running. Stop sharing with scripts\Stop-Showcase.ps1.'
 }catch{

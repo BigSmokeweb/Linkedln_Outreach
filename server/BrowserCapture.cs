@@ -19,9 +19,21 @@ public record CapturePreparation(LeadInput Lead, string Relationship, string Ass
 public class BrowserCaptureService(DeskDb db, IDataProtectionProvider protection)
 {
     const string Key = "browserCaptureCredential";
-    static readonly ConcurrentDictionary<string, DateTime> Codes = new();
+    sealed record PairingCode(string Workspace, DateTime ExpiresAt);
+    static readonly ConcurrentDictionary<string, PairingCode> Codes = new();
     readonly IDataProtector protector = protection.CreateProtector("LeadDesk.BrowserCapture.v1");
     static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    public static string WorkspaceForCode(string code)
+    {
+        if (code.Length > 200 || !Codes.TryGetValue(Hash(code.Trim()), out var entry) || entry.ExpiresAt <= DateTime.UtcNow) throw new DeskError("The pairing code is invalid, expired or already used.", 403);
+        return entry.Workspace;
+    }
+    public static string WorkspaceForToken(string token, string ownerWorkspace)
+    {
+        if (Regex.IsMatch(token, "^[A-Fa-f0-9]{64}$")) return ownerWorkspace; // Existing owner pairing remains valid.
+        if (!Regex.IsMatch(token, "^[a-f0-9]{64}\\.[A-Fa-f0-9]{64}$")) throw new DeskError("Browser capture is not paired.", 403);
+        return token[..64];
+    }
     public static bool ExtensionIdValid(string id) => Regex.IsMatch(id, "^[a-p]{32}$");
     public static bool IsExtensionRoute(PathString path) => path == "/api/browser-capture/pair" || path == "/api/browser-capture/import" || path == "/api/browser-capture/import-many" || path == "/api/browser-capture/status";
     public static string RequestExtension(HttpContext c)
@@ -34,10 +46,10 @@ public class BrowserCaptureService(DeskDb db, IDataProtectionProvider protection
     }
     public object NewCode()
     {
-        Codes.Clear();
+        foreach (var entry in Codes) if (entry.Value.Workspace == db.WorkspaceKey || entry.Value.ExpiresAt <= DateTime.UtcNow) Codes.TryRemove(entry.Key, out _);
         var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         var expires = DateTime.UtcNow.AddMinutes(10);
-        Codes[Hash(code)] = expires;
+        Codes[Hash(code)] = new(db.WorkspaceKey, expires);
         return new { code, expiresAt = expires };
     }
     async Task<CaptureCredential?> Credential()
@@ -57,9 +69,9 @@ public class BrowserCaptureService(DeskDb db, IDataProtectionProvider protection
         var id = RequestExtension(c);
         if (input.ExtensionId != id || string.IsNullOrWhiteSpace(input.Code) || input.Code.Length > 200)
             throw new DeskError("Invalid pairing request.", 400);
-        if (!Codes.TryRemove(Hash(input.Code.Trim()), out var expires) || expires < DateTime.UtcNow)
+        if (!Codes.TryRemove(Hash(input.Code.Trim()), out var entry) || entry.ExpiresAt < DateTime.UtcNow || entry.Workspace != db.WorkspaceKey)
             throw new DeskError("The pairing code is invalid, expired or already used. Generate a new code in Lead Desk.", 403);
-        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var token = (db.WorkspaceKey == "" ? "" : db.WorkspaceKey + ".") + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var row = await db.Settings.FindAsync(Key);
         if (row == null) { row = new AppSetting { Key = Key }; db.Settings.Add(row); }
         row.Value = protector.Protect(JsonSerializer.Serialize(new CaptureCredential(Hash(token), id, DateTime.UtcNow)));
@@ -77,7 +89,7 @@ public class BrowserCaptureService(DeskDb db, IDataProtectionProvider protection
     }
     public async Task Revoke(HttpContext c)
     {
-        Codes.Clear();
+        foreach (var entry in Codes) if (entry.Value.Workspace == db.WorkspaceKey) Codes.TryRemove(entry.Key, out _);
         var row = await db.Settings.FindAsync(Key);
         if (row != null) row.Value = "";
         await db.SaveChangesAsync();

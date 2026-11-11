@@ -68,10 +68,15 @@ export function toInput(l: Lead): LeadInput {
     checks: Object.fromEntries(l.checks.map((c) => [c.kind, c.verified])),
   };
 }
+let sessionGeneration = 0;
+export const resetSessionRequests = () => {
+  sessionGeneration++;
+};
 export async function api<T = any>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  const generation = sessionGeneration;
   const r = await fetch("/api" + path, {
     ...options,
     headers: {
@@ -91,7 +96,11 @@ export async function api<T = any>(
         : "The server did not return a valid response. Check that it is running.",
     );
   }
+  if (generation !== sessionGeneration)
+    throw new DOMException("Session changed.", "AbortError");
   if (!r.ok) {
+    if (r.status === 401 && typeof window !== "undefined")
+      window.dispatchEvent(new Event("lead-desk-session-expired"));
     throw new Error(
       data.error || data.title || "The request could not be completed.",
     );

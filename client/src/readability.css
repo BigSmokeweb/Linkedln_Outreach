@@ -1,4 +1,65 @@
 /* Secondary copy remains readable on the light surfaces. */
+.signin-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: radial-gradient(ellipse at top, #edf3e8, #f8f9f5 65%);
+}
+.signin-card {
+  width: min(100%, 490px);
+  padding: 44px;
+  border: 1px solid #e0e7da;
+  border-radius: 18px;
+  background: white;
+  box-shadow: 0 18px 60px #244d3c0c;
+}
+.signin-card .brand-mark {
+  margin-bottom: 28px;
+}
+.signin-card h1 {
+  margin: 12px 0 18px;
+  font-size: 36px;
+  line-height: 1.15;
+  color: #244d3c;
+}
+.signin-card > p:not(.eyebrow) {
+  color: #687961;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.signin-card > .button {
+  width: 100%;
+  margin: 22px 0;
+  justify-content: center;
+}
+.signin-card > small {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  color: #78896c;
+  line-height: 1.8;
+}
+.signin-card > small > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.signin-help {
+  font-size: 12px !important;
+}
+.signout-button {
+  width: 100%;
+  margin-top: 12px;
+  justify-content: start;
+}
+@media (max-width: 540px) {
+  .signin-card {
+    padding: 28px;
+  }
+  .signin-card h1 {
+    font-size: 30px;
+  }
+}
 .personal-connections-note {
   margin: -4px 0 22px;
   font-size: 13px;

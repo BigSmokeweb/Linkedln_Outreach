@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {allowed,createShareServer,privateCookies} from './share-server.mjs';
 
 test('private connection routes do not expose owner administration',()=>{
+ for(const [method,path] of [['POST','/api/auth/logout'],['GET','/api/browser-capture'],['POST','/api/browser-capture/pairing-code'],['DELETE','/api/browser-capture/pairing']])assert.equal(allowed(method,path),true);
  for(const [method,path] of [['GET','/api/personal/connections'],['POST','/api/personal/gemini'],['DELETE','/api/personal/gemini'],['POST','/api/personal/linkedin/start'],['DELETE','/api/personal/linkedin'],['GET','/auth/personal/linkedin/callback']])assert.equal(allowed(method,path),true);
  for(const [method,path] of [['PUT','/api/personal/gemini'],['POST','/auth/personal/linkedin/callback'],['GET','/api/personal/gemini']])assert.equal(allowed(method,path),false);
  assert.equal(privateCookies('secret=owner; LeadDesk.Personal.Gemini=encrypted; LeadDesk.Personal.LinkedIn=chunks-2; LeadDesk.Personal.LinkedInC1=part1; LeadDesk.Personal.LinkedInC2=part2; LeadDesk.LinkedInState=owner-state; other=bad'),'LeadDesk.Personal.Gemini=encrypted; LeadDesk.Personal.LinkedIn=chunks-2; LeadDesk.Personal.LinkedInC1=part1; LeadDesk.Personal.LinkedInC2=part2');
@@ -15,7 +16,7 @@ test('allows normal pipeline and real AI work',()=>{
  for(const [method,path] of [['GET','/api/leads'],['GET','/api/leads/abc/outreach'],['POST','/api/leads'],['PUT','/api/leads/abc'],['DELETE','/api/leads/abc'],['POST','/api/ai/prepare-lead'],['POST','/api/ai/test'],['POST','/api/browser-capture/import'],['POST','/api/browser-capture/pair'],['GET','/downloads/lead-desk-capture.zip']])assert.equal(allowed(method,path),true,method+' '+path);
 });
 test('blocks owner-only administrative operations',()=>{
- for(const [method,path] of [['GET','/api/settings'],['PUT','/api/settings'],['DELETE','/api/settings/secrets/geminiKey'],['DELETE','/api/integrations/linkedin'],['POST','/api/integrations/linkedin/start'],['GET','/auth/linkedin/callback'],['POST','/api/browser-capture/pairing-code'],['DELETE','/api/browser-capture/pairing'],['POST','/api/staff'],['POST','/api/categories'],['POST','/api/samples'],['POST','/api/retention/archive'],['DELETE','/api/leads/id/purge']])assert.equal(allowed(method,path),false,method+' '+path);
+ for(const [method,path] of [['GET','/api/settings'],['PUT','/api/settings'],['DELETE','/api/settings/secrets/geminiKey'],['DELETE','/api/integrations/linkedin'],['POST','/api/integrations/linkedin/start'],['GET','/auth/linkedin/callback'],['POST','/api/staff'],['POST','/api/categories'],['POST','/api/samples'],['POST','/api/retention/archive'],['DELETE','/api/leads/id/purge']])assert.equal(allowed(method,path),false,method+' '+path);
 });
 test('gateway validates origins, strips credentials, preserves extension authentication and masks owner email',async()=>{
  let received;
@@ -25,7 +26,7 @@ test('gateway validates origins, strips credentials, preserves extension authent
  const gateway=createShareServer({origin,upstream:'http://127.0.0.1:'+upstream.address().port});gateway.listen(0,'127.0.0.1');await once(gateway,'listening');
  const base='http://127.0.0.1:'+gateway.address().port;
  try{
-  const workspace=await (await fetch(base+'/api/workspace',{headers:{Cookie:'secret=1',Authorization:'Bearer private'}})).json();assert.equal(workspace.publicShare,true);assert.equal(workspace.user.email,'');assert.equal(received.headers.cookie,undefined);assert.equal(received.headers.authorization,undefined);
+  const workspace=await (await fetch(base+'/api/workspace',{headers:{Cookie:'secret=1',Authorization:'Bearer private'}})).json();assert.equal(workspace.publicShare,true);assert.equal(workspace.user.email,'private@example.test');assert.equal(received.headers.cookie,undefined);assert.equal(received.headers.authorization,undefined);
   const integration=await(await fetch(base+'/api/integrations')).json();assert.equal(integration.geminiConfigured,true);assert.equal(integration.linkedin.email,'');assert.equal(integration.callback,'');
   const own=await fetch(base+'/api/personal/connections',{headers:{Cookie:'LeadDesk.Personal.Gemini=encrypted; secret=owner','X-Lead-Desk-Public-Origin':'https://evil.test'}});assert.equal(received.headers.cookie,'LeadDesk.Personal.Gemini=encrypted');assert.equal(received.headers['x-lead-desk-public-origin'],origin);assert.equal(own.headers.getSetCookie().length,1);assert.match(own.headers.getSetCookie()[0],/^LeadDesk.Personal.Gemini=/);
   assert.equal((await fetch(base+'/api/settings')).status,403);

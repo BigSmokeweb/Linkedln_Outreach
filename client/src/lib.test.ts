@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   parseCsv,
   mapCsv,
@@ -8,12 +8,57 @@ import {
   toInput,
   localDateTime,
   followUpUtc,
+  api,
+  resetSessionRequests,
 } from "./lib";
+describe("account transitions", () => {
+  it("discards an old account response that finishes after sign-out", async () => {
+    let finish!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+    );
+    try {
+      const pending = api("/leads");
+      resetSessionRequests();
+      finish(
+        new Response(JSON.stringify([{ id: "previous-account-lead" }]), {
+          status: 200,
+        }),
+      );
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 describe("CSV ingestion", () => {
   it("imports the browser capture CSV headings without manual mapping", () => {
-    const csv='\uFEFF"Name","Job title","Company","City","LinkedIn URL","Source URL","Notes"\r\n"Asha Test","Website Developer","","Mumbai, India","https://www.linkedin.com/in/asha","https://www.linkedin.com/search/results/people/","Displayed result\nPast: Developer at Example Company"';
-    const parsed=parseCsv(csv);const [row]=mapCsv(parsed.rows,parsed.mapping,"general","Lead Desk capture CSV");
-    expect(row.name).toBe("Asha Test");expect(row.title).toBe("Website Developer");expect(row.city).toBe("Mumbai, India");expect(row.linkedInUrl).toBe("https://www.linkedin.com/in/asha");expect(row.sourceUrl).toBe("https://www.linkedin.com/search/results/people/");expect(row.notes).toContain("Past: Developer");expect(row.email).toBe("");expect(row.approved).toBe(false);expect(row.signal).toBe("None");
+    const csv =
+      '\uFEFF"Name","Job title","Company","City","LinkedIn URL","Source URL","Notes"\r\n"Asha Test","Website Developer","","Mumbai, India","https://www.linkedin.com/in/asha","https://www.linkedin.com/search/results/people/","Displayed result\nPast: Developer at Example Company"';
+    const parsed = parseCsv(csv);
+    const [row] = mapCsv(
+      parsed.rows,
+      parsed.mapping,
+      "general",
+      "Lead Desk capture CSV",
+    );
+    expect(row.name).toBe("Asha Test");
+    expect(row.title).toBe("Website Developer");
+    expect(row.city).toBe("Mumbai, India");
+    expect(row.linkedInUrl).toBe("https://www.linkedin.com/in/asha");
+    expect(row.sourceUrl).toBe(
+      "https://www.linkedin.com/search/results/people/",
+    );
+    expect(row.notes).toContain("Past: Developer");
+    expect(row.email).toBe("");
+    expect(row.approved).toBe(false);
+    expect(row.signal).toBe("None");
   });
   it("reads LinkedIn exports including their introductory notes", () => {
     const text =

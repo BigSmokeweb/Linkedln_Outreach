@@ -44,6 +44,23 @@ import ImportLeads from "./ImportLeads";
 import LeadEditor from "./LeadEditor";
 import SettingsPage from "./Settings";
 import SharedIntegrations from "./SharedIntegrations";
+import SignIn from "./SignIn";
+import { clearProfileDrafts } from "./profileDraft";
+import { post as authPost, resetSessionRequests } from "./lib";
+type WorkspaceSession =
+  | {
+      authenticated: false;
+      user: null;
+      linkedinReady: boolean;
+      publicShare?: boolean;
+      localOwnerConsole?: boolean;
+    }
+  | {
+      authenticated: true;
+      user: Staff;
+      publicShare?: boolean;
+      localOwnerConsole?: boolean;
+    };
 
 export interface Context {
   publicShare?: boolean;
@@ -66,10 +83,7 @@ const nav = [
   ["settings", "Settings", SettingsIcon],
 ] as const;
 export default function App() {
-  const [workspace, setWorkspace] = useState<{
-      user: Staff;
-      publicShare?: boolean;
-    } | null>(null),
+  const [workspace, setWorkspace] = useState<WorkspaceSession | null>(null),
     [workspaceError, setWorkspaceError] = useState("");
   const [page, setPage] = useState(location.hash.slice(1) || "overview"),
     [menu, setMenu] = useState(false),
@@ -99,9 +113,11 @@ export default function App() {
   }, []);
   const loadWorkspace = useCallback(
     () =>
-      api<{ user: Staff; publicShare?: boolean }>("/workspace")
+      api<WorkspaceSession>("/workspace")
         .then(setWorkspace)
-        .catch((e) => setWorkspaceError(e.message)),
+        .catch((e) => {
+          if (e.name !== "AbortError") setWorkspaceError(e.message);
+        }),
     [],
   );
   useEffect(() => {
@@ -142,7 +158,7 @@ export default function App() {
     if (p.has("personalLinkedin")) {
       notify(
         p.get("personalLinkedin") === "connected"
-          ? "Your LinkedIn account is connected privately in this browser."
+          ? "You’re signed in to your private workspace."
           : "LinkedIn sign-in was cancelled.",
       );
       history.replaceState(null, "", location.pathname + location.hash);
@@ -156,6 +172,37 @@ export default function App() {
       history.replaceState(null, "", location.pathname + location.hash);
     }
   }, [notify]);
+  async function signOut() {
+    try {
+      await authPost("/auth/logout");
+      resetSessionRequests();
+      clearProfileDrafts();
+      setEditor(null);
+      setImportOpen(false);
+      setData(null);
+      setWorkspace(null);
+      setGlobalQuery("");
+      setWorkspaceError("");
+      await loadWorkspace();
+    } catch (e: any) {
+      notify(e.message, true);
+    }
+  }
+  useEffect(() => {
+    const expired = () => {
+      resetSessionRequests();
+      clearProfileDrafts();
+      setEditor(null);
+      setImportOpen(false);
+      setData(null);
+      setWorkspace(null);
+      setGlobalQuery("");
+      void loadWorkspace();
+    };
+    window.addEventListener("lead-desk-session-expired", expired);
+    return () =>
+      window.removeEventListener("lead-desk-session-expired", expired);
+  }, [loadWorkspace]);
   if (workspaceError)
     return (
       <div className="loading-page">
@@ -181,6 +228,8 @@ export default function App() {
         <p>Opening your workspace…</p>
       </div>
     );
+  if (!workspace.authenticated || !workspace.user)
+    return <SignIn ready={workspace.linkedinReady} />;
   if (!data)
     return (
       <div className="loading-page">
@@ -224,7 +273,12 @@ export default function App() {
         <div className="workspace-chip">
           <span className="workspace-icon">N</span>
           <div>
-            NoLegalPaisa<small>Team workspace</small>
+            NoLegalPaisa
+            <small>
+              {workspace.localOwnerConsole
+                ? "Local owner console"
+                : "Private workspace"}
+            </small>
           </div>
           <ChevronRight size={15} />
         </div>
@@ -249,9 +303,18 @@ export default function App() {
             <Avatar name={workspace.user.name} small />
             <div>
               <strong>{workspace.user.name}</strong>
-              <small>Shared workspace</small>
+              <small>
+                {workspace.localOwnerConsole
+                  ? "Local owner console"
+                  : "Private workspace"}
+              </small>
             </div>
           </div>
+          {!workspace.localOwnerConsole && (
+            <button className="button ghost signout-button" onClick={signOut}>
+              Sign out
+            </button>
+          )}
         </div>
       </aside>
       <div className="main-shell">
@@ -343,7 +406,7 @@ export default function App() {
           <span>
             <i />
             {ctx.publicShare
-              ? "Live shared workspace · Hosted by the owner"
+              ? "Your private workspace"
               : "Local workspace · Your data stays on this server"}
           </span>
         </footer>

@@ -1,5 +1,6 @@
 export type ProfileDraft = { subject: string; message: string };
 const drafts = new Map<string, Promise<ProfileDraft>>();
+export const clearProfileDrafts = () => drafts.clear();
 export const profileDraftKey = (id: string, version: number, channel: string) =>
   `${id}:${version}:${channel}`;
 

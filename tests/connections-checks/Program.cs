@@ -26,36 +26,29 @@ var ownerKey = "AIza" + new string('o', 35); var visitorKey = "AIza" + new strin
 await settings.Set("geminiKey", ownerKey); await settings.Set("linkedinClientId", "public-client-id"); await settings.Set("linkedinClientSecret", "private-app-secret");
 await settings.Set("linkedinPersonalCallback", "https://visitor-demo.trycloudflare.com" + PersonalConnections.CallbackPath); await db.SaveChangesAsync();
 var network = new Provider();
-await Check("personal keys are encrypted, HttpOnly, Secure and limited to their browser", async () => {
-    var a = Browser(); Personal(a).SaveGemini(visitorKey); var encrypted = Jar(a);
-    Assert(!encrypted.Contains(visitorKey) && a.Response.Headers.SetCookie.ToString().Contains("httponly", StringComparison.OrdinalIgnoreCase) && a.Response.Headers.SetCookie.ToString().Contains("secure", StringComparison.OrdinalIgnoreCase));
-    Assert(Personal(Browser(encrypted)).GeminiKey == visitorKey && Personal(Browser()).GeminiKey == null);
-    Assert(await settings.Get("geminiKey") == ownerKey);
+await Check("workspace Gemini keys are encrypted and never placed in cookie values", async () => {
+    using var c = new SqliteConnection("Data Source=:memory:"); c.Open(); using var ownDb = new DeskDb(new DbContextOptionsBuilder<DeskDb>().UseSqlite(c).Options) { IsOwnerWorkspace = false }; ownDb.Database.EnsureCreated();
+    var ownSettings = new SettingsService(ownDb, protection, new ConfigurationBuilder().Build()); var browser = Browser(); var personal = Personal(browser);
+    await personal.ConnectGemini(visitorKey, new GeminiService(ownDb, ownSettings, network), "visitor", ownSettings, ownDb);
+    Assert(await ownSettings.Get("geminiKey") == visitorKey && ownDb.Settings.Single().Value != visitorKey && !Jar(browser).Contains(visitorKey) && await settings.Get("geminiKey") == ownerKey);
 });
-await Check("tampered, expired and other-workspace cookies are rejected", () => {
-    var a = Browser(); Personal(a).SaveGemini(visitorKey); Assert(Personal(Browser(Jar(a) + "corrupt")).GeminiKey == null);
-    var expired = protection.CreateProtector("LeadDesk.Personal.v1.Gemini").Protect(JsonSerializer.Serialize(new { Key = visitorKey, ExpiresAt = DateTime.UtcNow.AddDays(-1) }));
-    Assert(Personal(Browser("LeadDesk.Personal.Gemini=" + expired)).GeminiKey == null);
-    var other = new PersonalConnections(new FixedAccessor { HttpContext = Browser(Jar(a)) }, new EphemeralDataProtectionProvider()); Assert(other.GeminiKey == null); return Task.CompletedTask;
+await Check("tampered and other-workspace identity cookies are rejected", () => {
+    var encrypted = protection.CreateProtector("LeadDesk.Personal.v1.LinkedIn").Protect(JsonSerializer.Serialize(new PersonalLinkedIn("test", "Test", "", "token", DateTime.UtcNow.AddHours(1))));
+    Assert(Personal(Browser("LeadDesk.Personal.LinkedIn=" + encrypted + "corrupt")).LinkedIn == null);
+    var other = new PersonalConnections(new FixedAccessor { HttpContext = Browser("LeadDesk.Personal.LinkedIn=" + encrypted) }, new EphemeralDataProtectionProvider()); Assert(other.LinkedIn == null); return Task.CompletedTask;
 });
-await Check("Gemini uses the current browser key and preserves the workspace fallback", async () => {
-    var a = Browser(); Personal(a).SaveGemini(visitorKey);
-    var aiA = new GeminiService(db, settings, network, Personal(Browser(Jar(a))));
-    await aiA.Generate("owner", "test", "test", "test", GeminiService.Schema(new() { ["message"] = GeminiService.Str })); Assert(network.LastKey == visitorKey);
-    await new GeminiService(db, settings, network, Personal(Browser())).Generate("owner", "test", "test", "test", GeminiService.Schema(new() { ["message"] = GeminiService.Str })); Assert(network.LastKey == ownerKey);
+await Check("Gemini uses the selected workspace key", async () => {
+    await new GeminiService(db, settings, network).Generate("owner", "test", "test", "test", GeminiService.Schema(new() { ["message"] = GeminiService.Str })); Assert(network.LastKey == ownerKey);
 });
-await Check("connecting tests a new key before saving and keeps a previous key after failure", async () => {
-    var browser = Browser(); var personal = Personal(browser); var ai = new GeminiService(db, settings, network, personal);
-    await personal.ConnectGemini(visitorKey, ai, "owner"); Assert(Personal(Browser(Jar(browser))).GeminiKey == visitorKey);
-    var retry = Browser(Jar(browser)); var retryPersonal = Personal(retry); network.Fail = true;
-    await Reject(() => retryPersonal.ConnectGemini("AIza" + new string('n', 35), new GeminiService(db, settings, network, retryPersonal), "owner"));
-    Assert(retry.Response.Headers.SetCookie.Count == 0 && retryPersonal.GeminiKey == visitorKey); network.Fail = false;
-    Assert(await settings.Get("geminiKey") == ownerKey);
+await Check("connecting tests a replacement before saving and preserves the previous key on failure", async () => {
+    var browser = Browser(); var personal = Personal(browser); network.Fail = true;
+    await Reject(() => personal.ConnectGemini(visitorKey, new GeminiService(db, settings, network), "owner", settings, db)); network.Fail = false;
+    Assert(await settings.Get("geminiKey") == ownerKey && browser.Response.Headers.SetCookie.Count == 0);
 });
 await Check("invalid key input and insecure origins fail before a provider call", async () => {
     var calls = network.Calls; var c = Browser(); c.Request.Scheme = "http";
-    await Reject(() => Personal(c).ConnectGemini(visitorKey, new GeminiService(db, settings, network, Personal(c)), "owner"));
-    await Reject(() => Personal(Browser()).ConnectGemini("not-a-key", new GeminiService(db, settings, network, Personal(Browser())), "owner")); Assert(network.Calls == calls);
+    await Reject(() => Personal(c).ConnectGemini(visitorKey, new GeminiService(db, settings, network), "owner", settings, db));
+    await Reject(() => Personal(Browser()).ConnectGemini("not-a-key", new GeminiService(db, settings, network), "owner", settings, db)); Assert(network.Calls == calls);
 });
 await Check("public callback origin is validated and owner registration is required", async () => {
     var c = Browser(); c.Request.Headers["X-Lead-Desk-Public-Origin"] = "https://evil.test";

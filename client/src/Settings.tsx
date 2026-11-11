@@ -127,7 +127,7 @@ export default function SettingsPage({ ctx }: { ctx: Context }) {
         </div>
         <Badge tone="green">
           <ShieldCheck size={13} />
-          Shared workspace
+          Private workspace
         </Badge>
       </div>
       <div className="settings-tabs tabs">
@@ -756,7 +756,7 @@ export default function SettingsPage({ ctx }: { ctx: Context }) {
                     {s.id === ctx.user.id && <small> (workspace owner)</small>}
                   </strong>
                   <small>
-                    {s.id === ctx.user.id ? "Shared workspace" : s.email}
+                    {s.id === ctx.user.id ? "Private workspace" : s.email}
                   </small>
                 </div>
                 <Badge tone={s.active ? "green" : "neutral"}>

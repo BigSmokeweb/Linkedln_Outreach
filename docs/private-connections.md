@@ -1,29 +1,29 @@
-# Private browser connections
+# Private account workspaces
 
-Settings now offers each visitor a Gemini key field and a LinkedIn connection button. The app remains open without an application login; the lead pipeline remains shared.
+Visitors select **Continue with LinkedIn** to open their private Lead Desk. A verified LinkedIn subject selects the workspace; names, email addresses, URL parameters and lead IDs cannot select another person's data. Returning with the same LinkedIn account opens the same workspace, including on another device. New accounts start with the service catalogue and an empty pipeline.
 
-## Visitor flow
+In Settings, paste a Gemini API key and select **Connect Gemini**. A small provider request validates the key before replacement. The key is encrypted in that account's database, persists across devices, and is never returned to browser JavaScript. New accounts do not inherit the owner's Gemini key. Removing a key affects only that workspace.
 
-1. Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey), paste it into Settings and select **Connect Gemini**. The app validates it with a small provider request before saving it. An invalid replacement leaves the previous key intact.
-2. Select **Connect LinkedIn**, sign in on LinkedIn and approve `openid profile email`. This confirms the visitor's identity. People capture continues through the browser extension; the app does not gain arbitrary profile search or messaging permissions.
-3. **Remove my key** and **Disconnect mine** clear only this browser's private connection. They do not remove the workspace owner's stored credentials or account.
+LinkedIn identity and OAuth state use encrypted, HttpOnly, Secure, SameSite=Lax cookies. Sessions expire within 30 days. Signing out clears the cookies and revokes that session on the server; a copied old cookie cannot reopen it. Other sessions and saved data remain intact. LinkedIn identity permissions do not grant profile search or messaging access.
 
-Credentials are kept in authenticated, encrypted `HttpOnly`, `Secure`, `SameSite=Lax` cookies on the current app origin, for up to 30 days. API keys and access tokens are never returned in JSON, placed in browser JavaScript storage, included in URLs or stored in shared settings. The server decrypts a cookie only to perform the requested provider operation. Clearing browser cookies or changing the temporary hostname requires reconnecting.
+Each account can generate its own extension pairing code in Settings. Capture goes only to the workspace that paired the extension. Bulk capture needs no Gemini key; selected-text analysis uses that workspace's key. Pairing or revoking one account does not change another account's credential. The original owner's existing extension pairing continues to work.
 
-Web-app Gemini requests use the browser's personal key when one is connected; otherwise the existing workspace key remains available. Workspace request limits still apply. Bulk extension capture needs no AI key. Existing selected-text extension requests use the workspace integration because extension requests do not carry the website's private cookies.
+## LinkedIn app setup
 
-## One-time LinkedIn app owner setup for an address
+Visitors reuse the existing developer application's OpenID Connect product and never need its Client Secret. Register the exact `https://PUBLIC-HOST/auth/personal/linkedin/callback` URL under the app's authorized redirect URLs, then save the identical **Visitor LinkedIn callback URL** in the local owner controls for the public server at `http://127.0.0.1:5084/#settings`. Keep the original local callback. The sign-in button stays unavailable until the registered setting matches the current host. A new temporary tunnel hostname requires updating both places.
 
-Visitors reuse the owner's existing LinkedIn developer application. They do not need their own developer app or Client Secret.
+The gateway strips unrelated authentication headers/cookies, forwards only bounded personal connection cookies, overwrites its public-origin marker, and blocks global owner administration. Anonymous public visitors receive no pipeline, export, search, integration or usage data.
 
-1. Enable **Sign In with LinkedIn using OpenID Connect** in the developer application.
-2. Under **Auth → Authorized redirect URLs**, add the exact address shown in the website's owner-setup instructions: `https://PUBLIC-HOST/auth/personal/linkedin/callback`. Keep the existing local callback.
-3. In the showcase owner controls at `http://127.0.0.1:5084/#settings`, expand **Workspace connections and browser extension** and save that same address in **Visitor LinkedIn callback URL**. The Client ID and Client Secret stay in the existing owner-only setup. The original local workspace has separate settings.
+## Storage and owner continuity
 
-The public button remains unavailable until the callback setting matches the current origin. Temporary tunnel hostname changes require registering and enabling the new callback. The gateway exposes only the personal OAuth callback; the original owner OAuth route and settings APIs remain blocked publicly.
+The original owner is matched only against the verified subject already stored with the root LinkedIn connection. That owner keeps the original root database, leads, settings and integration credentials. Other identities use separate SQLite databases under `DataDirectory/workspaces/<hashed-app-and-subject>/workspace.db`; no owner records or secrets are copied. The original local and public-server root databases remain separate.
 
-## Isolation and validation
+Back up the root database, the entire `workspaces` directory and `keys` directory together. The server operator is trusted to administer this storage. The unproxied loopback owner console remains available for setup/recovery. Never expose its backend port directly: public traffic must pass through the gateway, which always applies the public-origin marker. The shipped servers bind to loopback.
 
-The gateway forwards only `LeadDesk.Personal.*` connection cookies (including bounded cookie chunks), strips other cookies and Authorization headers, and sets its own validated public-origin header. Only personal Set-Cookie headers are relayed. The backend validates OAuth state, expiry, origin and exact callback before exchanging a code, and uses separate encryption purposes for keys, accounts and OAuth state.
+## Validation
 
-`tests/connections-checks` covers separate browsers, encrypted/chunked cookies, tampering, expiry, provider-key selection, failed replacements, OAuth scopes/state/callbacks and preservation of owner credentials, using mocked providers with no external API calls. Gateway and API checks exercise route restrictions, cookie forwarding and invalid input. A real LinkedIn sign-in also requires the developer-portal callback registration and user consent.
+`tests/workspace-checks` verifies owner continuity, separate databases, returning identities, email collisions, secret isolation, forged/expired sessions, account-bound extension credentials and legacy owner pairings. Its cookie-fixture mode accepts only disposable `artifacts/api-test-*` key directories; it cannot mint sessions using live application keys.
+
+`tests/connections-checks` validates encrypted key storage, failed replacement preservation and OAuth handling with mocked providers. `scripts/api-tests.mjs` adds HTTP checks for anonymous denial, separate identities, guessed record IDs, ownership, exports, searches, capture isolation and logout/replayed cookies. These identities are test fixtures, not multiple real LinkedIn accounts.
+
+Build both check projects with the .NET 10 SDK, then run their DLLs. Run `node scripts/api-tests.mjs`, `node --test scripts/share-server.test.mjs`, and the frontend test/build scripts. For a separate build output, set `LEAD_DESK_TEST_DLL` and `LEAD_DESK_WORKSPACE_FIXTURES` to the corresponding DLL paths before API tests. A real LinkedIn sign-in requires an active registered public host and user consent.

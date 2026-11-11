@@ -15,12 +15,12 @@ public static class Security
     public static async Task<Staff> Admin(this HttpContext c, DeskDb db) { var s = await c.Staff(db); if (s.Role != "Admin") throw new DeskError("Only an administrator can change this.", 403); return s; }
     public static object Public(Staff s) => new { s.Id, s.Name, s.Email, s.Role, s.Active };
 }
-public class SettingsService(DeskDb db, IDataProtectionProvider protection, IConfiguration config)
+public class SettingsService(DeskDb db, IDataProtectionProvider protection, IConfiguration config) : ISettingsReader
 {
     readonly IDataProtector protector = protection.CreateProtector("LeadDesk.Secrets.v1");
     public static readonly HashSet<string> Secrets = ["geminiKey", "linkedinClientSecret"];
     public static readonly Dictionary<string, string> Defaults = new() { { "senderName", "NoLegalPaisa" }, { "inviteLimit", "15" }, { "targetCities", "Mumbai, Delhi, Gurugram, Noida, Bengaluru, Pune, Hyderabad, Jaipur, Ahmedabad, Chennai" }, { "retentionDays", "365" }, { "geminiModel", "gemini-3.1-flash-lite" }, { "aiDailyLimit", "50" }, { "linkedinClientId", "" }, { "linkedinCallback", "https://localhost:7443/auth/linkedin/callback" }, { "linkedinPersonalCallback", "" }, { "companyUrl", "" }, { "senderProfile", "" } };
-    public async Task<string> Get(string key) { var row = await db.Settings.FindAsync(key); if (row != null) { if (!Secrets.Contains(key)) return row.Value; try { return protector.Unprotect(row.Value); } catch { return ""; } } return config[$"Secrets:{key}"] ?? (key == "geminiModel" ? config["Gemini:Model"] : null) ?? Defaults.GetValueOrDefault(key, ""); }
+    public async Task<string> Get(string key) { var row = await db.Settings.FindAsync(key); if (row != null) { if (!Secrets.Contains(key)) return row.Value; try { return protector.Unprotect(row.Value); } catch { return ""; } } if (!db.IsOwnerWorkspace && Secrets.Contains(key)) return ""; return config[$"Secrets:{key}"] ?? (key == "geminiModel" ? config["Gemini:Model"] : null) ?? Defaults.GetValueOrDefault(key, ""); }
     public async Task Set(string key, string value) { var row = await db.Settings.FindAsync(key); if (row == null) { row = new() { Key = key }; db.Settings.Add(row); } row.Value = Secrets.Contains(key) ? protector.Protect(value) : value; }
     public async Task<Dictionary<string, object>> Public() { var result = new Dictionary<string, object>(); foreach (var key in Defaults.Keys) result[key] = await Get(key); foreach (var key in Secrets) result[key + "Configured"] = !string.IsNullOrWhiteSpace(await Get(key)); return result; }
 }

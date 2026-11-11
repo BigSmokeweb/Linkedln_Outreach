@@ -110,6 +110,8 @@ public class AiUsage
 }
 public class DeskDb(DbContextOptions<DeskDb> options) : DbContext(options)
 {
+    public string WorkspaceKey { get; set; } = "";
+    public bool IsOwnerWorkspace { get; set; } = true;
     public DbSet<Staff> Staff => Set<Staff>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Lead> Leads => Set<Lead>();
