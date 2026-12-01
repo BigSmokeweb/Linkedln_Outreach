@@ -729,3 +729,4 @@ export async function staticDemoRequest<T = any>(
 
   return { ok: true } as T;
 }
+
