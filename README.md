@@ -1,6 +1,8 @@
 # Lead Desk — LinkedIn Outreach
 
-Lead Desk is a private lead pipeline for LinkedIn outreach, built for [NoLegalPaisa](https://nolegalpaisa.com). It helps you find people who may need a service, capture them from LinkedIn into a reviewable pipeline, and prepare personalised outreach drafts. **You review everything and send messages yourself — Lead Desk never sends a message or crawls LinkedIn for you.**
+**Live Demo (GitHub Pages):** <https://bigsmokeweb.github.io/Linkedln_Outreach/>
+
+Lead Desk is a private lead pipeline for LinkedIn outreach, built for [NoLegalPaisa](https://nolegalpaisa.com). It helps you find people who may need a service, capture them into a reviewable pipeline, and prepare personalised outreach drafts. **You review everything and send messages yourself — Lead Desk never sends a message or crawls LinkedIn for you.**
 
 ## Features
 
@@ -16,6 +18,7 @@ Lead Desk is a private lead pipeline for LinkedIn outreach, built for [NoLegalPa
 
 | Edition | What it is | Storage |
 | --- | --- | --- |
+| **GitHub Pages (Static Demo)** (`.github/workflows/pages.yml`) | Static React app hosted at <https://bigsmokeweb.github.io/Linkedln_Outreach/> | Browser `localStorage` |
 | **Local server** (`server/` + `client/`) | ASP.NET (.NET 10) API serving a React app | SQLite by default, MySQL optional |
 | **Portable Windows release** | Self-contained ZIP with the runtime bundled — extract and double-click `Start Lead Desk.cmd`. Downloads: [LeadDesk-Portable releases](https://github.com/BigSmokeweb/LeadDesk-Portable/releases) | SQLite in `%LOCALAPPDATA%\NoLegalPaisa\LeadDesk` |
 | **Cloud edition** (`cloud/`) | Standalone Cloudflare Worker with D1 storage | D1 |
