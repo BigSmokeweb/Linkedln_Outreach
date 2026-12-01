@@ -18,8 +18,6 @@ try {
  if($LASTEXITCODE){throw 'Backend publish failed.'}
  New-Item -ItemType Directory -Force -Path (Join-Path $stage 'app\client') | Out-Null
  Copy-Item -LiteralPath client/dist -Destination (Join-Path $stage 'app\client\dist') -Recurse
- Copy-Item -LiteralPath extension -Destination (Join-Path $stage 'extension') -Recurse
- Get-ChildItem -LiteralPath (Join-Path $stage 'extension') -Filter '*.test.mjs' | Remove-Item
  $runtime=Join-Path $stage 'runtime'
  New-Item -ItemType Directory -Force -Path $runtime,(Join-Path $runtime 'host\fxr'),(Join-Path $runtime 'shared\Microsoft.NETCore.App'),(Join-Path $runtime 'shared\Microsoft.AspNetCore.App') | Out-Null
  Copy-Item -LiteralPath (Join-Path $sdkRoot 'dotnet.exe') -Destination $runtime

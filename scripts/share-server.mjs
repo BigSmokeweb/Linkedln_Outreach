@@ -3,8 +3,7 @@ import http from 'node:http';
 import {pathToFileURL} from 'node:url';
 
 const readRoutes = /^(?:\/api\/(?:health|workspace|staff|categories|overview|integrations|export|searches|ai\/usage)|\/api\/leads(?:\/[^/]+(?:\/outreach)?)?)$/;
-const writeRoutes = /^(?:\/api\/(?:discovery|leads|leads\/import|searches|ai\/(?:test|build-search|extract-leads|draft-message|prepare-lead))|\/api\/leads\/[^/]+\/(?:outreach|restore))$/;
-const extensionRoutes = /^\/api\/browser-capture\/(?:pair|status|import|import-many)$/;
+const writeRoutes = /^(?:\/api\/(?:discovery|leads|leads\/import|searches|ai\/(?:test|build-search|extract-leads|draft-message|extract-screenshot))|\/api\/leads\/[^/]+\/(?:outreach|restore))$/;
 const privateCookieName = /^LeadDesk\.Personal\.(?:Gemini|LinkedIn|State|App)(?:C[1-4])?$/;
 export function privateCookies(header='') {
   return header.split(';').map(part=>part.trim()).filter(part=>{
@@ -15,14 +14,10 @@ export function allowed(method, path) {
   if(path==='/auth/personal/linkedin/callback')return method==='GET';
   if(path==='/api/personal/connections')return method==='GET';
   if(path==='/api/auth/logout')return method==='POST';
-  if(path==='/api/browser-capture')return method==='GET';
-  if(path==='/api/browser-capture/pairing-code')return method==='POST';
-  if(path==='/api/browser-capture/pairing')return method==='DELETE';
   if(path==='/api/personal/gemini')return ['POST','DELETE'].includes(method);
   if(path==='/api/personal/linkedin/start')return method==='POST';
   if(path==='/api/personal/linkedin/app')return method==='GET'||method==='POST';
   if(path==='/api/personal/linkedin')return method==='DELETE';
-  if(extensionRoutes.test(path))return ['GET','POST','OPTIONS'].includes(method);
   if(method==='GET'||method==='HEAD')return !path.startsWith('/api')&&!path.startsWith('/auth') || readRoutes.test(path);
   if(method==='POST')return writeRoutes.test(path);
   if(method==='PUT'||method==='DELETE')return /^\/api\/leads\/[^/]+$/.test(path) || method==='DELETE'&&/^\/api\/searches\/[^/]+$/.test(path);
@@ -40,11 +35,10 @@ export function createShareServer({origin, upstream='http://127.0.0.1:5084'}) {
       // Decode once for matching, and reject encoded or normalized path bypasses.
       if(url.pathname.includes('%')||url.pathname.includes('\\')||url.pathname!==req.url.split('?')[0])return json(400,{error:'Invalid path.'});
       const path=url.pathname, method=req.method;
-      if(!allowed(method,path))return json(403,{error:'Manage credentials, connections, pairing codes and workspace administration from the owner’s local app.'});
-      const extension=extensionRoutes.test(path);
-      if(!extension && req.headers.origin && req.headers.origin!==publicUrl.origin)return json(403,{error:'Cross-origin request rejected.'});
-      if(!extension && !['GET','HEAD'].includes(method) && req.headers['x-lead-desk']!=='1')return json(403,{error:'Refresh the app before trying again.'});
-      if(method==='POST'&&(path.startsWith('/api/ai/')||path==='/api/browser-capture/import'||path==='/api/personal/gemini')) {
+      if(!allowed(method,path))return json(403,{error:'Manage credentials, connections and workspace administration from the owner’s local app.'});
+      if(req.headers.origin && req.headers.origin!==publicUrl.origin)return json(403,{error:'Cross-origin request rejected.'});
+      if(!['GET','HEAD'].includes(method) && req.headers['x-lead-desk']!=='1')return json(403,{error:'Refresh the app before trying again.'});
+      if(method==='POST'&&(path.startsWith('/api/ai/')||path==='/api/personal/gemini')) {
         if(Date.now()-windowStart>60000){windowStart=Date.now();aiCount=0;}
         if(++aiCount>6)return json(429,{error:'The shared showcase allows six AI requests per minute. Please wait a moment.'});
       }
@@ -53,11 +47,10 @@ export function createShareServer({origin, upstream='http://127.0.0.1:5084'}) {
       const headers={};
       headers['x-lead-desk-public-origin']=publicUrl.origin;
       const cookie=privateCookies(req.headers.cookie);
-      if(cookie&&!extension)headers.cookie=cookie;
-      for(const name of ['content-type','x-lead-desk','x-lead-desk-extension','x-lead-desk-capture','access-control-request-method','access-control-request-headers'])if(req.headers[name])headers[name]=req.headers[name];
+      if(cookie)headers.cookie=cookie;
+      for(const name of ['content-type','x-lead-desk','access-control-request-method','access-control-request-headers'])if(req.headers[name])headers[name]=req.headers[name];
       // The upstream retains its localhost host filter and same-origin checks.
-      if(extension&&req.headers.origin)headers.origin=req.headers.origin;
-      else if(!['GET','HEAD'].includes(method))headers.origin=upstream;
+      if(!['GET','HEAD'].includes(method))headers.origin=upstream;
       const response=await fetch(upstream+url.pathname+url.search,{method,headers,body:chunks.length?Buffer.concat(chunks):undefined,redirect:'manual',signal:AbortSignal.timeout(115000)});
       const personalCookies=response.headers.getSetCookie().filter(value=>privateCookieName.test(value.slice(0,value.indexOf('='))));
       if(personalCookies.length)res.setHeader('Set-Cookie',personalCookies);

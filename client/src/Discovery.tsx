@@ -115,13 +115,9 @@ export default function Discovery({
           <p>A real business need is the beginning of a better conversation.</p>
         </div>
         <div className="actions">
-          <a className="button primary" href="/?setup=capture#settings">
-            Set up one-click capture
-            <ArrowUpRight size={15} />
-          </a>
-          <Button variant="secondary" onClick={onImport}>
+          <Button onClick={onImport}>
             <FileInput size={16} />
-            Paste text or import CSV
+            Import people · text, screenshot or CSV
           </Button>
         </div>
       </div>

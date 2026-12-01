@@ -83,15 +83,6 @@ public sealed class WorkspaceHost(IConfiguration config)
         }
         return new(key, owner!, false, false, identity);
     }
-    public async Task<WorkspaceScope> ForExtension(string key)
-    {
-        if (key == OwnerKey) return new(key, OwnerId, true, false, null);
-        if (!File.Exists(DatabasePath(key))) throw new DeskError("Browser capture is not paired with an existing workspace.", 403);
-        await using var db = Open(new(key, "", false, false, null));
-        var owner = await db.Settings.FindAsync("workspaceOwnerId");
-        if (owner == null || !await db.Staff.AnyAsync(s => s.Id == owner.Value && s.Active)) throw new DeskError("Workspace access is unavailable.", 403);
-        return new(key, owner.Value, false, false, null);
-    }
     public WorkspaceScope LocalOwner() => new(OwnerKey, OwnerId, true, true, null);
     public async Task BindFirstDesktopIdentity(PersonalLinkedIn identity)
     {
@@ -132,17 +123,15 @@ public sealed class RootSettings(WorkspaceHost host, IDataProtectionProvider pro
 public sealed class WorkspaceAccess(WorkspaceHost host, PersonalConnections personal, RootSettings provider, IHttpContextAccessor accessor)
 {
     public WorkspaceScope Current => accessor.HttpContext?.Items["WorkspaceScope"] as WorkspaceScope ?? throw new DeskError("Sign in with LinkedIn to open your workspace.", 401);
-    public async Task<bool> Select(HttpContext context, string? extensionKey = null)
+    public async Task<bool> Select(HttpContext context)
     {
         WorkspaceScope? scope = null;
-        if (extensionKey != null) scope = await host.ForExtension(extensionKey);
-        else
         {
             var identity = personal.LinkedIn;
             if (identity != null && identity.ExpiresAt > DateTime.UtcNow && identity.Sub != "" && !await host.IsRevoked(identity))
             {
                 // The first verified desktop identity adopts the existing local workspace,
-                // so adding LinkedIn after Gemini/capture does not hide those keys or leads.
+                // so adding LinkedIn after Gemini setup does not hide those keys or leads.
                 if (context.Request.Headers["X-Lead-Desk-Public-Origin"].Count == 0 &&
                     context.Connection.RemoteIpAddress is IPAddress local && IPAddress.IsLoopback(local) &&
                     (context.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]")) await host.BindFirstDesktopIdentity(identity);

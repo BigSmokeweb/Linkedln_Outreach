@@ -1,6 +1,5 @@
 import type { Context } from "./App";
 import PersonalConnections from "./PersonalConnections";
-import BrowserCaptureSettings from "./BrowserCaptureSettings";
 export default function SharedIntegrations({ ctx }: { ctx: Context }) {
   return (
     <>
@@ -14,7 +13,6 @@ export default function SharedIntegrations({ ctx }: { ctx: Context }) {
         </div>
       </div>
       <PersonalConnections ctx={ctx} />
-      <BrowserCaptureSettings ctx={ctx} />
     </>
   );
 }

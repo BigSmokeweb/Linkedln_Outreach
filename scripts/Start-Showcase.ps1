@@ -58,7 +58,7 @@ try {
  $state | ConvertTo-Json | Set-Content -LiteralPath $statePath
  Write-Host "Public live showcase: $shareUrl"
  Write-Host 'Visitors sign in with LinkedIn to open their own private workspace and connect their own Gemini key. New accounts start empty.'
- Write-Host 'Showcase owner controls and extension pairing codes: http://127.0.0.1:5084/#settings'
+ Write-Host 'Showcase owner controls: http://127.0.0.1:5084/#settings'
  Write-Host 'Keep this computer running. Stop sharing with scripts\Stop-Showcase.ps1.'
 }catch{
  if($gateway -and -not $gateway.HasExited){Stop-Process -Id $gateway.Id}

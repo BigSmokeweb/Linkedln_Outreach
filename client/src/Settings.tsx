@@ -19,7 +19,6 @@ import type { Context } from "./App";
 import type { Settings, Staff } from "./types";
 import { api, post, put, del, date } from "./lib";
 import { Avatar, Badge, Button, External, Field, Select } from "./components";
-import BrowserCaptureSettings from "./BrowserCaptureSettings";
 import PersonalConnections from "./PersonalConnections";
 export default function SettingsPage({ ctx }: { ctx: Context }) {
   const admin = ctx.user.role === "Admin";
@@ -118,12 +117,9 @@ export default function SettingsPage({ ctx }: { ctx: Context }) {
         <div>
           <div className="eyebrow">MAKE THE DESK YOURS</div>
           <h1>
-            A workspace that works for you<span className="heading-dot">.</span>
+            Set up your workspace<span className="heading-dot">.</span>
           </h1>
-          <p>
-            Connect your tools, set your preferences and bring your team
-            together.
-          </p>
+          <p>Connect your tools once. Come back anytime to change them.</p>
         </div>
         <Badge tone="green">
           <ShieldCheck size={13} />
@@ -135,7 +131,7 @@ export default function SettingsPage({ ctx }: { ctx: Context }) {
           className={tab === "integrations" ? "active" : ""}
           onClick={() => setTab("integrations")}
         >
-          Integrations
+          Quick setup
         </button>
         {admin && (
           <>
@@ -168,16 +164,8 @@ export default function SettingsPage({ ctx }: { ctx: Context }) {
       {tab === "integrations" && (
         <>
           <PersonalConnections ctx={ctx} />
-          <details
-            className="workspace-connection-setup"
-            open={
-              new URLSearchParams(location.search).get("setup") === "capture" ||
-              undefined
-            }
-          >
-            <summary>
-              Workspace connections and browser extension · owner setup
-            </summary>
+          <details className="workspace-connection-setup">
+            <summary>Advanced workspace connections</summary>
             <div className="settings-grid">
               <section className="panel integration-settings">
                 <div className="panel-heading">
@@ -591,7 +579,6 @@ export default function SettingsPage({ ctx }: { ctx: Context }) {
                   </details>
                 </div>
               </section>
-              <BrowserCaptureSettings ctx={ctx} />
             </div>
           </details>
         </>
@@ -935,7 +922,19 @@ export default function SettingsPage({ ctx }: { ctx: Context }) {
                 covers both SQLite and MySQL deployment.
               </p>
               <div className="actions">
-                <a href="/api/export" className="button secondary" download>
+                <a
+                  href="/api/export"
+                  className="button secondary"
+                  download
+                  onClick={
+                    import.meta.env.VITE_STATIC_DEMO === "true"
+                      ? (e) => {
+                          e.preventDefault();
+                          import("./staticDemo").then((m) => m.exportDemoCsv());
+                        }
+                      : undefined
+                  }
+                >
                   Export active leads
                 </a>
                 <Button

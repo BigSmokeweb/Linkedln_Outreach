@@ -870,7 +870,7 @@ function Pipeline({
         <div className="actions">
           <Button variant="secondary" onClick={onImport}>
             <ArrowDownToLine size={16} />
-            Import CSV
+            Import people
           </Button>
           <Button onClick={ctx.addLead}>
             <Plus size={16} />
@@ -909,7 +909,19 @@ function Pipeline({
             </button>
           </div>
           <div className="actions">
-            <a className="text-button" href="/api/export" download>
+            <a
+              className="text-button"
+              href="/api/export"
+              download
+              onClick={
+                import.meta.env.VITE_STATIC_DEMO === "true"
+                  ? (e) => {
+                      e.preventDefault();
+                      import("./staticDemo").then((m) => m.exportDemoCsv());
+                    }
+                  : undefined
+              }
+            >
               <ArrowDownToLine size={15} />
               Export
             </a>

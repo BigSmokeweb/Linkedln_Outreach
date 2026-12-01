@@ -26,8 +26,6 @@ builder.Services.AddScoped<DeskDb>(sp => sp.GetRequiredService<WorkspaceHost>().
 builder.Services.AddScoped<SettingsService>(); builder.Services.AddScoped<GeminiService>(); builder.Services.AddHttpClient();
 builder.Services.AddHttpContextAccessor(); builder.Services.AddScoped<PersonalConnections>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
-builder.Services.AddScoped<BrowserCaptureService>();
-builder.Services.AddScoped<CapturePreparationService>();
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 2_000_000);
 var app = builder.Build();
 DesktopHosting.Started(app, dataDirectory);
@@ -40,32 +38,12 @@ app.Use(async (ctx, next) =>
     try
     {
         if (ctx.Request.Path == "/auth/linkedin/callback") { if (ctx.Request.Headers["X-Lead-Desk-Public-Origin"].Count != 0 || ctx.Connection.RemoteIpAddress is not System.Net.IPAddress remote || !System.Net.IPAddress.IsLoopback(remote)) throw new DeskError("Use the local owner console for this callback.", 403); var ownerScope = app.Services.GetRequiredService<WorkspaceHost>().LocalOwner(); ctx.Items["WorkspaceScope"] = ownerScope; ctx.Items["WorkspaceOwnerId"] = ownerScope.OwnerId; }
-        var extensionRoute = BrowserCaptureService.IsExtensionRoute(ctx.Request.Path);
-        if (extensionRoute)
-        {
-            var origin = ctx.Request.Headers.Origin.ToString();
-            if (HttpMethods.IsOptions(ctx.Request.Method))
-            {
-                if (!origin.StartsWith("chrome-extension://") || !BrowserCaptureService.ExtensionIdValid(origin[19..])) throw new DeskError("Extension origin required.", 403);
-                ctx.Response.Headers.AccessControlAllowOrigin = origin;
-                ctx.Response.Headers.AccessControlAllowHeaders = "Content-Type, X-Lead-Desk-Extension, X-Lead-Desk-Capture";
-                ctx.Response.Headers.AccessControlAllowMethods = "POST, GET, OPTIONS";
-                ctx.Response.StatusCode = 204; return;
-            }
-            BrowserCaptureService.RequestExtension(ctx);
-            string captureWorkspace;
-            if (ctx.Request.Path == "/api/browser-capture/pair") { ctx.Request.EnableBuffering(); PairInput? pair; try { pair = await JsonSerializer.DeserializeAsync<PairInput>(ctx.Request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web)); } catch (JsonException) { throw new DeskError("Invalid pairing request."); } finally { ctx.Request.Body.Position = 0; } captureWorkspace = BrowserCaptureService.WorkspaceForCode(pair?.Code ?? ""); }
-            else captureWorkspace = BrowserCaptureService.WorkspaceForToken(ctx.Request.Headers["X-Lead-Desk-Capture"].ToString(), app.Services.GetRequiredService<WorkspaceHost>().OwnerKey);
-            await ctx.RequestServices.GetRequiredService<WorkspaceAccess>().Select(ctx, captureWorkspace);
-            if (origin != "") { ctx.Response.Headers.AccessControlAllowOrigin = origin; ctx.Response.Headers.Vary = "Origin"; }
-            if (ctx.Request.Path != "/api/browser-capture/pair") await ctx.RequestServices.GetRequiredService<BrowserCaptureService>().Authorize(ctx);
-        }
-        if (!extensionRoute && ctx.Request.Path.StartsWithSegments("/api") && ctx.Request.Path != "/api/health" && ctx.Request.Path != "/api/personal/linkedin/start" && ctx.Request.Path != "/api/personal/linkedin/app" && ctx.Request.Path != "/api/auth/logout")
+        if (ctx.Request.Path.StartsWithSegments("/api") && ctx.Request.Path != "/api/health" && ctx.Request.Path != "/api/personal/linkedin/start" && ctx.Request.Path != "/api/personal/linkedin/app" && ctx.Request.Path != "/api/auth/logout")
         {
             var selected = await ctx.RequestServices.GetRequiredService<WorkspaceAccess>().Select(ctx);
             if (!selected && ctx.Request.Path != "/api/workspace") throw new DeskError("Sign in with LinkedIn to open your private workspace.", 401);
         }
-        if (!extensionRoute && ctx.Request.Path.StartsWithSegments("/api") && (HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method) || HttpMethods.IsDelete(ctx.Request.Method)))
+        if (ctx.Request.Path.StartsWithSegments("/api") && (HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method) || HttpMethods.IsDelete(ctx.Request.Method)))
         {
             if (ctx.Request.Headers["X-Lead-Desk"] != "1") throw new DeskError("Invalid request. Refresh the app and try again.", 403);
             var origin = ctx.Request.Headers.Origin.ToString(); var same = ctx.Request.Scheme + "://" + ctx.Request.Host; var dev = app.Environment.IsDevelopment() && origin == "http://127.0.0.1:5173";
@@ -93,62 +71,6 @@ api.MapPost("/personal/linkedin/app", (PersonalAppInput input, PersonalConnectio
 api.MapPost("/personal/linkedin/start", async (PersonalConnections personal, RootSettings settings) => new { url = await personal.StartLinkedIn(settings) });
 api.MapPost("/auth/logout", async (PersonalConnections personal, WorkspaceHost workspaces) => { if (personal.LinkedIn is PersonalLinkedIn identity) await workspaces.Revoke(identity); personal.Clear("LinkedIn"); personal.Clear("Gemini"); personal.Clear("State"); personal.Clear("App"); return Results.Ok(new { ok = true }); });
 api.MapDelete("/personal/linkedin", async (PersonalConnections personal, WorkspaceHost workspaces) => { if (personal.LinkedIn is PersonalLinkedIn identity) await workspaces.Revoke(identity); personal.Clear("LinkedIn"); personal.Clear("Gemini"); personal.Clear("State"); personal.Clear("App"); return Results.Ok(new { ok = true }); });
-api.MapGet("/browser-capture", async (BrowserCaptureService capture) => await capture.Status());
-api.MapPost("/browser-capture/pairing-code", (BrowserCaptureService capture) => capture.NewCode());
-api.MapDelete("/browser-capture/pairing", async (HttpContext c, BrowserCaptureService capture) => { await capture.Revoke(c); return Results.Ok(new { ok = true }); });
-api.MapPost("/browser-capture/pair", async (PairInput input, HttpContext c, BrowserCaptureService capture) => await capture.Pair(input, c));
-api.MapGet("/browser-capture/status", () => new { paired = true });
-api.MapPost("/browser-capture/import-many", async (PeopleCaptureInput input, HttpContext c, DeskDb db, SettingsService settings) =>
-{
-    // Validate the entire batch before any write. No AI or per-profile requests are needed.
-    var rows = CaptureRules.PreparePeople(input);
-    var actor = await c.Staff(db);
-    await leadGate.WaitAsync();
-    try
-    {
-        var existing = await db.Leads.Where(x => x.DeletedAt == null).ToListAsync();
-        var cities = await settings.Get("targetCities"); var imported = 0; var duplicates = 0;
-        var records = new List<object>();
-        foreach (var row in rows)
-        {
-            var match = existing.FirstOrDefault(l => Leads.Duplicate(l, row));
-            if (match != null) { duplicates++; records.Add(new { id = match.Id, name = match.Name, duplicate = true }); continue; }
-            var lead = new Lead(); Leads.Apply(lead, row with { OwnerId = actor.Id }, actor.Id, cities);
-            db.Leads.Add(lead); existing.Add(lead); imported++;
-            records.Add(new { id = lead.Id, name = lead.Name, duplicate = false });
-        }
-        await db.SaveChangesAsync();
-        return Results.Ok(new { imported, duplicates, total = rows.Count, records });
-    }
-    finally { leadGate.Release(); }
-});
-api.MapPost("/ai/prepare-lead", async (CaptureInput input, HttpContext c, CapturePreparationService capture) => await capture.Prepare(input, c.UserId()));
-api.MapPost("/browser-capture/import", async (CaptureInput input, HttpContext c, DeskDb db, SettingsService settings, CapturePreparationService capture) =>
-{
-    CaptureRules.Validate(input);
-    var actor = await c.Staff(db);
-    // A known profile can be reopened without consuming another AI request.
-    if (input.SourceUrl != "" && new Uri(input.SourceUrl).AbsolutePath.StartsWith("/in/"))
-    {
-        var profile = Leads.Url(input.SourceUrl, true);
-        var match = await db.Leads.Include(x => x.Checks).FirstOrDefaultAsync(x => x.DeletedAt == null && x.LinkedInUrl == profile);
-        if (match != null) return Results.Ok(new { lead = match, duplicate = true, relationship = "existing", assessment = "This profile is already in your pipeline." });
-    }
-    var prepared = await capture.Prepare(input, actor.Id);
-    await leadGate.WaitAsync();
-    try
-    {
-        var existing = await db.Leads.Include(x => x.Checks).Where(x => x.DeletedAt == null).ToListAsync();
-        var duplicate = existing.FirstOrDefault(l => CaptureRules.Duplicate(l, prepared.Lead));
-        if (duplicate != null) return Results.Ok(new { lead = duplicate, duplicate = true, prepared.Relationship, prepared.Assessment });
-        var lead = new Lead();
-        Leads.Apply(lead, prepared.Lead with { OwnerId = actor.Id }, actor.Id, await settings.Get("targetCities"));
-        db.Leads.Add(lead);
-        await db.SaveChangesAsync();
-        return Results.Ok(new { lead, duplicate = false, prepared.Relationship, prepared.Assessment });
-    }
-    finally { leadGate.Release(); }
-});
 api.AddEndpointFilter(async (context, next) => { var path = context.HttpContext.Request.Path; if (path != "/api/personal/linkedin/start" && path != "/api/personal/linkedin/app" && path != "/api/auth/logout") await context.HttpContext.Staff(context.HttpContext.RequestServices.GetRequiredService<DeskDb>()); return await next(context); });
 api.MapGet("/staff", async (DeskDb db) => await db.Staff.Select(s => new { s.Id, s.Name, s.Email, s.Role, s.Active }).ToListAsync());
 api.MapPost("/staff", async (StaffRequest i, HttpContext c, DeskDb db) => { var actor = await c.Admin(db); ValidatePerson(i.Name, i.Email); var email = Security.Email(i.Email, true); if (await db.Staff.AnyAsync(x => x.Email == email)) throw new DeskError("That email is already registered.", 409); var s = new Staff { Name = i.Name.Trim(), Email = email, Role = "Staff" }; db.Staff.Add(s); await db.SaveChangesAsync(); return Results.Ok(Security.Public(s)); });
@@ -202,9 +124,16 @@ api.MapPost("/retention/archive", async (HttpContext c, DeskDb db, SettingsServi
 api.MapPost("/samples", async (HttpContext c, DeskDb db, SettingsService settings) => { var actor = await c.Admin(db); if (await db.Leads.AnyAsync(x => x.IsSample)) throw new DeskError("Sample leads are already loaded.", 409); var cities = await settings.Get("targetCities"); var data = new[] { new LeadInput(Name: "Aarav Mehta", Title: "Founder & CEO", Company: "Example Fintech", City: "Mumbai", CategoryId: "dpdp", Signal: "Hiring", Evidence: "Fictional sample: hiring a privacy officer", Stage: "Qualified", IsSample: true, FollowUpAt: DateTime.UtcNow.AddDays(-1)), new LeadInput(Name: "Nisha Rao", Title: "Head of Operations", Company: "Example Consumer Co.", City: "Bengaluru", CategoryId: "contracts", Signal: "New company", Stage: "New", IsSample: true), new LeadInput(Name: "Kabir Shah", Title: "Co-founder", Company: "Example Cloud", City: "Pune", CategoryId: "funded", Signal: "Raised funding", Stage: "Meeting", IsSample: true, FollowUpAt: DateTime.UtcNow.AddDays(2)), new LeadInput(Name: "Isha Kapoor", Title: "CFO", Company: "Example Retail", City: "Delhi", CategoryId: "protection", Signal: "Asked for help", Stage: "Replied", IsSample: true) }; foreach (var i in data) { var l = new Lead(); Leads.Apply(l, i with { OwnerId = actor.Id, Source = "Fictional sample data" }, actor.Id, cities); db.Leads.Add(l); } await db.SaveChangesAsync(); return Results.Ok(new { added = data.Length }); });
 api.MapPost("/ai/test", async (HttpContext c, GeminiService ai) => await ai.Generate(c.UserId(), "connection test", "Return the status string ok.", "Return ok.", GeminiService.Schema(new() { { "status", GeminiService.Str } })));
 api.MapPost("/ai/build-search", async (AiInput i, HttpContext c, GeminiService ai) => { if (string.IsNullOrWhiteSpace(i.Text)) throw new DeskError("Describe the people you want to find."); return await ai.Generate(c.UserId(), "build search", "Convert the user's request into comma-separated search fields. Do not claim that any people were found. If a location is unspecified use India.", i.Text, GeminiService.Schema(new() { { "titles", GeminiService.Str }, { "keywords", GeminiService.Str }, { "phrases", GeminiService.Str }, { "jobs", GeminiService.Str }, { "city", GeminiService.Str }, { "exclude", GeminiService.Str } })); });
-api.MapPost("/ai/extract-leads", async (AiInput i, HttpContext c, GeminiService ai) => { if (string.IsNullOrWhiteSpace(i.Text)) throw new DeskError("Paste the source text first."); var row = GeminiService.Schema(new() { { "name", GeminiService.Str }, { "title", GeminiService.Str }, { "company", GeminiService.Str }, { "city", GeminiService.Str }, { "linkedInUrl", GeminiService.Str }, { "email", GeminiService.Str }, { "evidence", GeminiService.Str } }); var result = await ai.Generate(c.UserId(), "extract leads", "Extract at most 50 identifiable people from the supplied text. Use only explicit facts; unknown values must be empty strings. Do not infer email addresses, profile URLs, buying signals or identities from job adverts. Exclude entries without an actual person's name. All rows will be reviewed by a human before import.", i.Text, GeminiService.Schema(new() { { "leads", new { type = "array", items = row } } })); if (result["leads"] is not JsonArray rows || rows.Count > 50) throw new DeskError("AI returned an invalid result. Nothing was imported.", 502); return result; });
+api.MapPost("/ai/extract-leads", async (AiInput i, HttpContext c, GeminiService ai) => {
+    if (string.IsNullOrWhiteSpace(i.Text) || i.Text.Length > 35000) throw new DeskError("Paste between 1 and 35,000 characters of results text.");
+    return LeadExtraction.Review(await ai.Generate(c.UserId(), "bulk text import", LeadExtraction.Instructions, i.Text, LeadExtraction.Schema), i.Text);
+});
+api.MapPost("/ai/extract-screenshot", async (ScreenshotInput i, HttpContext c, GeminiService ai) => {
+    var image = LeadExtraction.ImagePart(i);
+    return LeadExtraction.Review(await ai.Generate(c.UserId(), "screenshot import", LeadExtraction.Instructions + " Read the screenshot as source evidence only. Do not identify people from their faces. Leave LinkedIn URLs empty because the link behind a name is not visible.", "Extract the people visibly listed in this screenshot.", LeadExtraction.Schema, mediaPart: image), null);
+});
 api.MapPost("/ai/draft-message", async (AiInput i, HttpContext c, DeskDb db, SettingsService settings, GeminiService ai) => { var lead = await Leads.Get(db, i.LeadId); var category = await db.Categories.FindAsync(lead.CategoryId); return await OutreachDrafting.Generate(lead, i.Channel, c.UserId(), await settings.Get("senderName"), category?.Name, ai); });
-var dist = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "../client/dist")); if (Directory.Exists(dist)) { var provider = new PhysicalFileProvider(dist); app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = provider }); app.UseStaticFiles(new StaticFileOptions { FileProvider = provider }); app.MapFallback(async context => { if (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/auth")) { context.Response.StatusCode = 404; await context.Response.WriteAsJsonAsync(new { error = "Endpoint not found." }); } else { context.Response.ContentType = "text/html"; await context.Response.SendFileAsync(Path.Combine(dist, "index.html")); } }); }
+var dist = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "../client/dist")); if (Directory.Exists(dist)) { var provider = new PhysicalFileProvider(dist); app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = provider }); app.UseStaticFiles(new StaticFileOptions { FileProvider = provider }); app.MapFallback(async context => { if (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/auth") || context.Request.Path.StartsWithSegments("/downloads")) { context.Response.StatusCode = 404; await context.Response.WriteAsJsonAsync(new { error = "Endpoint not found." }); } else { context.Response.ContentType = "text/html"; await context.Response.SendFileAsync(Path.Combine(dist, "index.html")); } }); }
 app.Run();
 
 static void ValidatePerson(string name, string email) { if (string.IsNullOrWhiteSpace(name) || name.Length > 160) throw new DeskError("Enter a name up to 160 characters."); Security.Email(email, true); }

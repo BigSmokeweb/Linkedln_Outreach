@@ -76,6 +76,10 @@ export async function api<T = any>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  if (import.meta.env.VITE_STATIC_DEMO === "true") {
+    const { staticDemoRequest } = await import("./staticDemo");
+    return staticDemoRequest<T>(path, options);
+  }
   const generation = sessionGeneration;
   const r = await fetch("/api" + path, {
     ...options,

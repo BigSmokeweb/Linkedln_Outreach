@@ -38,7 +38,7 @@ describe("account transitions", () => {
   });
 });
 describe("CSV ingestion", () => {
-  it("imports the browser capture CSV headings without manual mapping", () => {
+  it("imports existing contact CSV headings without manual mapping", () => {
     const csv =
       '\uFEFF"Name","Job title","Company","City","LinkedIn URL","Source URL","Notes"\r\n"Asha Test","Website Developer","","Mumbai, India","https://www.linkedin.com/in/asha","https://www.linkedin.com/search/results/people/","Displayed result\nPast: Developer at Example Company"';
     const parsed = parseCsv(csv);

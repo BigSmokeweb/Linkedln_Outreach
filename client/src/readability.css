@@ -1,4 +1,133 @@
 /* Secondary copy remains readable on the light surfaces. */
+.import-screenshot-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  margin: 16px auto;
+  border: 1px solid #dce5d6;
+  border-radius: 8px;
+}
+.screenshot-paste-target {
+  margin: 14px 0;
+  padding: 16px;
+  border: 1px dashed #94ab89;
+  border-radius: 8px;
+  color: #4e6545;
+  cursor: text;
+}
+.screenshot-paste-target:focus-visible {
+  outline: 2px solid #255d4c;
+  outline-offset: 2px;
+}
+.quick-setup-overview {
+  padding: 26px;
+  margin-bottom: 24px;
+}
+.quick-setup-overview h2 {
+  margin: 8px 0 10px;
+  font-size: 23px;
+}
+.quick-setup-overview p {
+  color: #62735e;
+  line-height: 1.7;
+}
+.setup-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+  margin: 22px 0;
+}
+.setup-checklist > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #596c50;
+  font-size: 13px;
+}
+.setup-checklist .complete {
+  color: #245d4b;
+}
+.setup-step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border: 1px solid #d1dccb;
+  border-radius: 50%;
+  font-size: 11px;
+}
+.quick-setup-connections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.quick-setup-connections .service-card {
+  min-width: 0;
+}
+.quick-setup-connections .service-card-header {
+  flex-wrap: wrap;
+}
+.quick-setup-connections .service-card-header > div {
+  min-width: 0;
+  flex: 1;
+}
+.quick-setup-connections .service-card-header .badge {
+  margin-left: 0;
+}
+.quick-setup-connections .service-card-body {
+  min-width: 0;
+}
+.quick-setup-connections .callback-box {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.quick-setup-connections .callback-box input {
+  min-width: 0;
+  width: 100%;
+  flex-basis: 100%;
+  font-family: monospace;
+}
+.quick-setup-connections code {
+  overflow-wrap: anywhere;
+}
+.optional-linkedin-setup {
+  margin: 24px 0;
+  padding: 20px 24px;
+  border: 1px solid #dce5d6;
+  border-radius: 12px;
+  background: white;
+}
+.optional-linkedin-setup > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #294d3f;
+}
+.optional-linkedin-setup > p {
+  margin: 16px 0;
+}
+.optional-linkedin-setup .service-card {
+  margin-top: 20px;
+}
+@media (max-width: 1100px) {
+  .quick-setup-connections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 540px) {
+  .quick-setup-overview {
+    padding: 20px;
+  }
+  .setup-checklist {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .optional-linkedin-setup {
+    padding: 18px;
+  }
+}
 .signin-page {
   min-height: 100vh;
   display: grid;
@@ -287,45 +416,6 @@
   background: #719761;
   border-radius: 50%;
 }
-.capture-service {
-  grid-column: 1/-1;
-}
-.capture-workflow {
-  list-style: none;
-  counter-reset: capture;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px;
-  margin: 0 0 25px;
-  padding: 0;
-}
-.capture-workflow li {
-  counter-increment: capture;
-  position: relative;
-  padding-top: 35px;
-}
-.capture-workflow li::before {
-  content: "0" counter(capture);
-  position: absolute;
-  top: 0;
-  left: 0;
-  font-size: 11px;
-  letter-spacing: 1px;
-  color: #87a174;
-}
-.capture-workflow strong {
-  display: block;
-  font-size: 14px;
-  font-weight: 550;
-  color: #36543f;
-  margin-bottom: 8px;
-}
-.capture-workflow span {
-  font-size: 12px;
-  color: #75816e;
-  line-height: 1.8;
-  display: block;
-}
 .service-card-actions {
   display: flex;
   align-items: flex-start;
@@ -333,22 +423,6 @@
   flex-wrap: wrap;
   padding-top: 20px;
   border-top: 1px solid #e8ece3;
-}
-.capture-install {
-  flex: 1;
-  min-width: 230px;
-  font-size: 12px;
-  line-height: 1.8;
-  padding: 10px 0;
-}
-.capture-install summary {
-  cursor: pointer;
-  color: #4e7055;
-}
-.capture-install p {
-  margin: 13px 0 0;
-  font-size: 12px;
-  line-height: 1.8;
 }
 .search-link-card > div {
   min-width: 0;
@@ -381,57 +455,10 @@
   .service-card-body {
     padding: 19px;
   }
-  .capture-workflow {
-    grid-template-columns: 1fr;
-    gap: 18px;
-  }
-  .capture-workflow li {
-    padding: 0 0 0 31px;
-  }
-  .capture-workflow li::before {
-    top: 2px;
-  }
   .service-card-actions {
     flex-direction: column;
     gap: 8px;
   }
-  .capture-install {
-    min-width: 0;
-    width: 100%;
-  }
-}
-.capture-steps {
-  padding-left: 20px;
-  color: #6d7c61;
-  font-size: 12px;
-  line-height: 1.9;
-  margin-bottom: 22px;
-}
-.capture-steps li {
-  margin-bottom: 12px;
-}
-.capture-steps code {
-  font-size: 11px;
-  background: #f3f6ed;
-  padding: 2px 5px;
-  border-radius: 4px;
-}
-.pairing-code {
-  padding: 16px;
-  background: #f6f9ef;
-  border: 1px solid #e0ead4;
-  border-radius: 8px;
-  margin-top: 18px;
-  max-width: 650px;
-}
-.pairing-code > strong {
-  font-size: 11px;
-  color: #6d835a;
-}
-.pairing-code small {
-  font-size: 10px;
-  line-height: 1.8;
-  display: block;
 }
 .main-content .panel p,
 .main-content .panel small,

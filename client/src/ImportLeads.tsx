@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   FileText,
+  ImagePlus,
+  Download,
   Plus,
   Sparkles,
   Upload,
@@ -13,6 +15,7 @@ import type { Context } from "./App";
 import type { LeadInput } from "./types";
 import { CSV_FIELDS, emptyLead, mapCsv, parseCsv, post } from "./lib";
 import { Badge, Button, CheckLine, Field, Modal, Select } from "./components";
+import { prepareScreenshot, previewCsv } from "./importHelpers";
 export default function ImportLeads({
   ctx,
   onClose,
@@ -20,8 +23,8 @@ export default function ImportLeads({
   ctx: Context;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState("csv"),
-    [category, setCategory] = useState("dpdp"),
+  const [tab, setTab] = useState("paste"),
+    [category, setCategory] = useState("general"),
     [text, setText] = useState(""),
     [fileName, setFileName] = useState(""),
     [parsed, setParsed] = useState<ReturnType<typeof parseCsv> | null>(null),
@@ -30,6 +33,23 @@ export default function ImportLeads({
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const imageFile = useRef<HTMLInputElement>(null);
+  const [image, setImage] = useState<Awaited<
+    ReturnType<typeof prepareScreenshot>
+  > | null>(null);
+  async function readImage(file: File) {
+    setBusy(true);
+    setError("");
+    setImage(null);
+    setPreview(null);
+    try {
+      setImage(await prepareScreenshot(file));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   const review = (rows: LeadInput[]) => {
     setPreview(rows);
     setSelected(new Set(rows.map((_, i) => i)));
@@ -51,7 +71,13 @@ export default function ImportLeads({
     setBusy(true);
     setError("");
     try {
-      const result = await post("/ai/extract-leads", { text });
+      const result =
+        tab === "screenshot"
+          ? await post("/ai/extract-screenshot", {
+              mimeType: image!.mimeType,
+              data: image!.data,
+            })
+          : await post("/ai/extract-leads", { text });
       if (!result.leads?.length)
         throw new Error(
           "No identifiable people were found. Use a CSV or add a person manually.",
@@ -66,7 +92,10 @@ export default function ImportLeads({
           linkedInUrl: typeof r.linkedInUrl === "string" ? r.linkedInUrl : "",
           email: typeof r.email === "string" ? r.email : "",
           evidence: typeof r.evidence === "string" ? r.evidence : "",
-          source: "Pasted text reviewed by staff",
+          source:
+            tab === "screenshot"
+              ? "Screenshot import reviewed by user"
+              : "Bulk pasted text reviewed by user",
           categoryId: category,
           checks: {},
         })),
@@ -144,7 +173,18 @@ export default function ImportLeads({
             }}
           >
             <FileText size={16} />
-            Paste text
+            Bulk paste
+          </button>
+          <button
+            className={tab === "screenshot" ? "active" : ""}
+            disabled={busy}
+            onClick={() => {
+              setTab("screenshot");
+              setPreview(null);
+              setError("");
+            }}
+          >
+            <ImagePlus size={16} /> Screenshot
           </button>
           <button
             onClick={() => {
@@ -181,7 +221,7 @@ export default function ImportLeads({
               </span>
               <strong>{fileName || "Choose a CSV or drop it here"}</strong>
               <span>
-                Lead Desk capture CSV, LinkedIn Connections.csv or your own export · 500 rows · 2 MB
+                LinkedIn Connections.csv or your own export · 500 rows · 2 MB
                 max
               </span>
               <small>
@@ -248,8 +288,9 @@ export default function ImportLeads({
         {!preview && tab === "paste" && (
           <div className="paste-panel">
             <p>
-              Copy visible profile results, a post’s comments or a contact list.
-              Gemini extracts only the details present in your text.
+              Copy the people shown in search results together and paste them
+              here once. Gemini extracts up to 50 people into separate rows. No
+              CSV file is needed.
             </p>
             {!ctx.integrations.geminiConfigured && (
               <div className="info-box">
@@ -261,6 +302,7 @@ export default function ImportLeads({
               </div>
             )}
             <textarea
+              aria-label="Bulk people text"
               rows={10}
               maxLength={35000}
               placeholder="Paste copied text here…"
@@ -275,13 +317,110 @@ export default function ImportLeads({
                 onClick={extract}
               >
                 <Sparkles size={16} />
-                Extract for review
+                Extract people
               </Button>
             </div>
             <p className="small-note">
               The pasted text is sent to Google Gemini only when you choose
               Extract. Check the data you share and your Google project’s
               data-use terms.
+            </p>
+          </div>
+        )}
+        {!preview && tab === "screenshot" && (
+          <div
+            className="paste-panel"
+            onPaste={(event) => {
+              const item = Array.from(event.clipboardData.items).find((item) =>
+                item.type.startsWith("image/"),
+              );
+              const f = item?.getAsFile();
+              if (f && !busy) {
+                event.preventDefault();
+                void readImage(f);
+              }
+            }}
+          >
+            <p>
+              Upload, drop or paste a screenshot showing several people. Gemini
+              reads the visible names and details; it does not identify faces or
+              retrieve hidden profile links.
+            </p>
+            <input
+              ref={imageFile}
+              className="sr-only"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={busy}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void readImage(f);
+                e.target.value = "";
+              }}
+            />
+            <button
+              className="upload-zone"
+              disabled={busy}
+              onClick={() => imageFile.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const f = e.dataTransfer.files[0];
+                if (f && !busy) void readImage(f);
+              }}
+            >
+              <ImagePlus size={26} />
+              <strong>
+                {image?.name || "Choose a screenshot or drop it here"}
+              </strong>
+              <span>
+                PNG, JPEG or WebP · up to 12 MB · resized in your browser
+              </span>
+            </button>
+            <div
+              className="screenshot-paste-target"
+              tabIndex={0}
+              role="textbox"
+              aria-label="Paste a screenshot"
+              aria-multiline="false"
+            >
+              Click here and press Ctrl+V to paste a screenshot
+            </div>
+            {image && (
+              <img
+                className="import-screenshot-preview"
+                src={image.preview}
+                alt="Screenshot selected for extraction"
+              />
+            )}
+            {!ctx.integrations.geminiConfigured && (
+              <p className="info-box">
+                Connect your Gemini key in Settings to extract people from
+                images.
+              </p>
+            )}
+            <div className="actions">
+              <Button
+                busy={busy}
+                disabled={!image || !ctx.integrations.geminiConfigured}
+                onClick={extract}
+              >
+                <Sparkles size={16} /> Extract people from screenshot
+              </Button>
+              {image && (
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setImage(null)}
+                >
+                  Remove image
+                </Button>
+              )}
+            </div>
+            <p className="small-note">
+              Only after you click Extract, the prepared image is sent to your
+              Gemini integration. Up to 50 people per image. Crop out unrelated
+              or private content first.
             </p>
           </div>
         )}
@@ -315,6 +454,7 @@ export default function ImportLeads({
                     <th>NAME</th>
                     <th>ROLE</th>
                     <th>COMPANY</th>
+                    <th>CITY</th>
                     <th>EMAIL</th>
                     <th>LINKEDIN URL</th>
                   </tr>
@@ -342,6 +482,7 @@ export default function ImportLeads({
                           "name",
                           "title",
                           "company",
+                          "city",
                           "email",
                           "linkedInUrl",
                         ] as const
@@ -385,6 +526,30 @@ export default function ImportLeads({
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
+        {preview && (
+          <Button
+            variant="secondary"
+            disabled={
+              busy ||
+              !selected.size ||
+              preview.some((r, i) => selected.has(i) && !r.name.trim())
+            }
+            onClick={() => {
+              const blob = new Blob(
+                [previewCsv(preview.filter((_, i) => selected.has(i)))],
+                { type: "text/csv;charset=utf-8" },
+              );
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "lead-desk-reviewed-people.csv";
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}
+          >
+            <Download size={16} /> Download selected CSV
+          </Button>
+        )}
         {preview && (
           <Button
             busy={busy}
